@@ -1,0 +1,92 @@
+{
+ "s1": {
+  "sig": "45708f965234b8578255718dac0c7e7931328714",
+  "model": "speech-2.8-hd",
+  "seconds": 3.216
+ },
+ "s16": {
+  "sig": "bce2bef054e3b560421d35564083ded3196d5ae7",
+  "model": "speech-2.8-hd",
+  "seconds": 5.352
+ },
+ "s17": {
+  "sig": "467b223814d2c8d9acb9ab27a71caadafebc3869",
+  "model": "speech-2.8-hd",
+  "seconds": 5.19
+ },
+ "s18": {
+  "sig": "4448b3898d2434f5d61f1f6ad025d9825f2b7e44",
+  "model": "speech-2.8-hd",
+  "seconds": 12.713
+ },
+ "s2": {
+  "sig": "dc7606fa66450f995249d69d3a9841e37b00cff5",
+  "model": "speech-2.8-hd",
+  "seconds": 3.449
+ },
+ "s3": {
+  "sig": "f161dd50d83b729c095ea9baefd01c703402ce47",
+  "model": "speech-2.8-hd",
+  "seconds": 5.306
+ },
+ "s4": {
+  "sig": "31830eb48cb7a3c30e8cfdb6c468331cc069c463",
+  "model": "speech-2.8-hd",
+  "seconds": 6.815
+ },
+ "s5": {
+  "sig": "907a1ba0dab03b748292ac677110d2d543fa6622",
+  "model": "speech-2.8-hd",
+  "seconds": 5.155
+ },
+ "s6": {
+  "sig": "65bc380a7db8bba18204995eeb51b0ded1cbe582",
+  "model": "speech-2.8-hd",
+  "seconds": 4.377
+ },
+ "s7": {
+  "sig": "ddfb46480939a94e1f58a86d772a97f196689cc4",
+  "model": "speech-2.8-hd",
+  "seconds": 7.593
+ },
+ "s8": {
+  "sig": "a3dfd28efa0483eb88c01acdae442b62f76b9873",
+  "model": "speech-2.8-hd",
+  "seconds": 3.136
+ },
+ "s9": {
+  "sig": "f6c4b6cbfb6995ea34d868d04c8048f35e3a6302",
+  "model": "speech-2.8-hd",
+  "seconds": 4.18
+ },
+ "s10": {
+  "sig": "eb23efa0d30c41cd187ed1911e31e0c90be88688",
+  "model": "speech-2.8-hd",
+  "seconds": 6.432
+ },
+ "s11": {
+  "sig": "64a948528f46eb1a8f7e582a79fb6697e1cc764d",
+  "model": "speech-2.8-hd",
+  "seconds": 7.129
+ },
+ "s12": {
+  "sig": "a0a6eb17f431b72c5a09a099ca86a47edf6f53b8",
+  "model": "speech-2.8-hd",
+  "seconds": 5.539
+ },
+ "s13": {
+  "sig": "4a7736ba7d23f0384995574c23b37441d352184b",
+  "model": "speech-2.8-hd",
+  "seconds": 5.271
+ },
+ "s14": {
+  "sig": "851b53d37c719cd3c622d549d0138bdabc83dbd7",
+  "model": "speech-2.8-hd",
+  "seconds": 1.509
+ },
+ "s15": {
+  "sig": "42d38e39ac4e998b84cecbd4b0f75df1421ad38c",
+  "model": "speech-2.8-hd",
+  "seconds": 9.764
+ }
+}
