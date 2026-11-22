@@ -1,0 +1,107 @@
+{
+ "s1": {
+  "sig": "ab6abd0ad2962a5f6472adf27d411d58dab7885f",
+  "model": "speech-2.8-hd",
+  "seconds": 4.841
+ },
+ "s2a": {
+  "sig": "47ea361e486a76bce87a401f41bbf22338b04991",
+  "model": "speech-2.8-hd",
+  "seconds": 5.7
+ },
+ "s2b": {
+  "sig": "c00abe39d13be25f55b15e719823473f36273f38",
+  "model": "speech-2.8-hd",
+  "seconds": 6.78
+ },
+ "s2c": {
+  "sig": "52cfa3ae8294bd8deed70ee21a34463599476420",
+  "model": "speech-2.8-hd",
+  "seconds": 1.625
+ },
+ "s3a": {
+  "sig": "f8ac10ec48fb0b346a277dcbe98eab5126139ab4",
+  "model": "speech-2.8-hd",
+  "seconds": 6.351
+ },
+ "s3b": {
+  "sig": "a3856f56ae092588b1442e2204a5d269455afdd0",
+  "model": "speech-2.8-hd",
+  "seconds": 4.807
+ },
+ "s4a": {
+  "sig": "6d4d1e14b80fe1e7ccea1eef567d863932a7063c",
+  "model": "speech-2.8-hd",
+  "seconds": 8.256
+ },
+ "s4b": {
+  "sig": "5646ed8c754924b19dbf7d3601cab133c58f57e9",
+  "model": "speech-2.8-hd",
+  "seconds": 7.942
+ },
+ "s5": {
+  "sig": "400226a641e1fbbc277ba5f06fe617419643c88d",
+  "model": "speech-2.8-hd",
+  "seconds": 8.835
+ },
+ "s6a": {
+  "sig": "905574ac8762bcdc9b3d41204c90510e43ea2d6a",
+  "model": "speech-2.8-hd",
+  "seconds": 3.796
+ },
+ "s6b": {
+  "sig": "2bb9b4edcab51137455155116b03756c6f2f97c0",
+  "model": "speech-2.8-hd",
+  "seconds": 11.784
+ },
+ "s7": {
+  "sig": "032efe2708d0e3529c50c4fa445eae9ac5e7be0c",
+  "model": "speech-2.8-hd",
+  "seconds": 6.432
+ },
+ "s8a": {
+  "sig": "e395be5a8cadaf5bf76b7960690436b0aa73a21d",
+  "model": "speech-2.8-hd",
+  "seconds": 11.401
+ },
+ "s8b": {
+  "sig": "427bf0da5055dbff446caac44d4d918ef6aee37b",
+  "model": "speech-2.8-hd",
+  "seconds": 5.074
+ },
+ "s9a": {
+  "sig": "21f7c04b54b5a001382e8a87de3ffdb35d228517",
+  "model": "speech-2.8-hd",
+  "seconds": 5.968
+ },
+ "s9b": {
+  "sig": "29d4fdeefe298b28671120750b369ae052c747ab",
+  "model": "speech-2.8-hd",
+  "seconds": 5.584
+ },
+ "s10a": {
+  "sig": "822ab43c58674bd109d0a5894640c212c83fa9be",
+  "model": "speech-2.8-hd",
+  "seconds": 3.17
+ },
+ "s10b": {
+  "sig": "938a2892b7aa002409e4ffdd747047c2fe25dd5a",
+  "model": "speech-2.8-hd",
+  "seconds": 10.194
+ },
+ "s10c": {
+  "sig": "42be62a90d6b40ed3291d1bee32b0ff0d39a2ade",
+  "model": "speech-2.8-hd",
+  "seconds": 3.053
+ },
+ "s11a": {
+  "sig": "0b5b33c7e03e06de615aaff868cbb9b939f01c1a",
+  "model": "speech-2.8-hd",
+  "seconds": 6.166
+ },
+ "s11b": {
+  "sig": "b4f3a09b6be3151a08dc8d2edb49b30337e09f64",
+  "model": "speech-2.8-hd",
+  "seconds": 7.094
+ }
+}

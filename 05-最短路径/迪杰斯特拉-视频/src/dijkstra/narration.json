@@ -1,0 +1,191 @@
+[
+  {
+    "id": "s1",
+    "scene": "1 片头",
+    "speak": "今天我们来讲迪杰斯特拉算法，它是用来求最短路径的。",
+    "subs": [
+      { "at": "今天", "text": "今天我们来讲迪杰斯特拉算法，", "en": "Today: Dijkstra's algorithm," },
+      { "at": "它是", "text": "它是用来求最短路径的。", "en": "which finds shortest paths." }
+    ]
+  },
+  {
+    "id": "s2a",
+    "scene": "2 导航",
+    "speak": "比如在湖师院，上完生科院的课要赶去三十二号楼，怎么走最近？",
+    "subs": [
+      { "at": "比如", "text": "比如在湖师院，上完生科院的课要赶去32号楼，", "en": "Say on our campus, after a class at Life Sciences, you have to rush to Building 32." },
+      { "at": "怎么走", "text": "怎么走最近？", "en": "What's the shortest way?" }
+    ]
+  },
+  {
+    "id": "s2b",
+    "scene": "2 导航",
+    "speak": "手机导航给的路线是从图书馆那边绕过去，280米，没有走看起来更顺的明达路。",
+    "subs": [
+      { "at": "手机导航", "text": "手机导航给的路线是从图书馆那边绕过去，280米，", "en": "The phone's navigation goes round by the library: 280 m," },
+      { "at": "没有走", "text": "没有走看起来更顺的明达路。", "en": "not along Mingda Road, which looks more direct." }
+    ]
+  },
+  {
+    "id": "s2c",
+    "scene": "2 导航",
+    "speak": "它是怎么算出来的？",
+    "subs": [
+      { "at": "它是", "text": "它是怎么算出来的？", "en": "How did it work that out?" }
+    ]
+  },
+  {
+    "id": "s3a",
+    "scene": "3 地图变成图",
+    "speak": "先把地图变成一张图：路口是顶点，路段是边，边上标长度，单位是米。",
+    "subs": [
+      { "at": "先把", "text": "先把地图变成一张图：", "en": "First, turn the map into a graph:" },
+      { "at": "路口", "text": "路口是顶点，路段是边，边上标长度，单位是米。", "en": "junctions are vertices, road segments are edges, labeled with their length in meters." }
+    ]
+  },
+  {
+    "id": "s3b",
+    "scene": "3 地图变成图",
+    "speak": "生科院记作G，三十二号楼记作C，其他路口也用字母。",
+    "subs": [
+      { "at": "生科院", "text": "生科院记作G，32号楼记作C，其他路口也用字母。", "en": "Life Sciences is G, Building 32 is C, and the other junctions get letters too." }
+    ]
+  },
+  {
+    "id": "s4a",
+    "scene": "4 dist 和 path",
+    "speak": "算法给每个点记两样东西：dist是目前找到的、离起点的最短距离，path是这条路上它的前一个点。",
+    "subs": [
+      { "at": "算法", "text": "算法给每个点记两样东西：", "en": "The algorithm keeps two things for each vertex:" },
+      { "at": "dist是", "text": "dist是目前找到的、离起点的最短距离，", "en": "dist, the shortest distance from the start found so far," },
+      { "at": "path是", "text": "path是这条路上它的前一个点。", "en": "and path, the vertex just before it on that route." }
+    ]
+  },
+  {
+    "id": "s4b",
+    "scene": "4 dist 和 path",
+    "speak": "一开始只有G的两个邻居有路，D是130，F是120，其他点还到不了，记成无穷大。",
+    "subs": [
+      { "at": "一开始", "text": "一开始只有G的两个邻居有路，D是130，F是120，", "en": "At first only G's two neighbors can be reached: D is 130, F is 120;" },
+      { "at": "其他点", "text": "其他点还到不了，记成无穷大。", "en": "the others can't be reached yet, so they get infinity." }
+    ]
+  },
+  {
+    "id": "s5",
+    "scene": "5 每一轮做什么",
+    "speak": "接下来一直重复：在还没确定的点里，挑dist最小的那个，它的最短距离就定下来了；再用它去更新邻居。",
+    "subs": [
+      { "at": "接下来", "text": "接下来一直重复：", "en": "Then keep repeating:" },
+      { "at": "在还没", "text": "在还没确定的点里，挑dist最小的那个，", "en": "among the vertices not yet settled, pick the one with the smallest dist;" },
+      { "at": "它的", "text": "它的最短距离就定下来了；再用它去更新邻居。", "en": "its shortest distance is now settled. Then use it to update its neighbors." }
+    ]
+  },
+  {
+    "id": "s6a",
+    "scene": "6 第一轮",
+    "speak": "第一轮挑出F，120，F就定下来了。",
+    "subs": [
+      { "at": "第一轮", "text": "第一轮挑出F，120，F就定下来了。", "en": "Round 1 picks F, at 120. F is settled." }
+    ]
+  },
+  {
+    "id": "s6b",
+    "scene": "6 第一轮",
+    "speak": "从F出发，到三十二号楼是120加180，等于300，就是沿明达路的那条；到北门E是250，到和润楼H是330。",
+    "subs": [
+      { "at": "从F", "text": "从F出发，到32号楼是120加180，等于300，", "en": "From F, Building 32 is 120 + 180 = 300," },
+      { "at": "就是", "text": "就是沿明达路的那条；", "en": "the route along Mingda Road;" },
+      { "at": "到北门", "text": "到北门E是250，到和润楼H是330。", "en": "the North Gate E is 250, and Herun Hall H is 330." }
+    ]
+  },
+  {
+    "id": "s7",
+    "scene": "7 第二轮",
+    "speak": "第二轮挑出D，130。从D到B是130加70，B记200。",
+    "subs": [
+      { "at": "第二轮", "text": "第二轮挑出D，130。", "en": "Round 2 picks D, at 130." },
+      { "at": "从D", "text": "从D到B是130加70，B记200。", "en": "From D, B is 130 + 70, so B gets 200." }
+    ]
+  },
+  {
+    "id": "s8a",
+    "scene": "8 第三轮",
+    "speak": "第三轮挑出B，200。从B到三十二号楼是200加80，等于280，比原来的300小，所以dist改成280，path改成B。",
+    "subs": [
+      { "at": "第三轮", "text": "第三轮挑出B，200。", "en": "Round 3 picks B, at 200." },
+      { "at": "从B", "text": "从B到32号楼是200加80，等于280，比原来的300小，", "en": "From B, Building 32 is 200 + 80 = 280, less than the old 300," },
+      { "at": "所以", "text": "所以dist改成280，path改成B。", "en": "so dist becomes 280 and path becomes B." }
+    ]
+  },
+  {
+    "id": "s8b",
+    "scene": "8 第三轮",
+    "speak": "先找到的路不一定最短，后面发现更近的就改掉，这就是更新。",
+    "subs": [
+      { "at": "先找到", "text": "先找到的路不一定最短，后面发现更近的就改掉，", "en": "The first route found isn't always the shortest; when a closer one turns up, replace it." },
+      { "at": "这就是", "text": "这就是更新。", "en": "That's what updating means." }
+    ]
+  },
+  {
+    "id": "s9a",
+    "scene": "9 第四、五轮",
+    "speak": "第四轮挑出的是北门E，因为它的250比280小，要先轮到它。",
+    "subs": [
+      { "at": "第四轮", "text": "第四轮挑出的是北门E，", "en": "Round 4 picks the North Gate E," },
+      { "at": "因为", "text": "因为它的250比280小，要先轮到它。", "en": "because its 250 is less than 280, so it comes first." }
+    ]
+  },
+  {
+    "id": "s9b",
+    "scene": "9 第四、五轮",
+    "speak": "第五轮才轮到三十二号楼，280，终点定下来了，就可以停了。",
+    "subs": [
+      { "at": "第五轮", "text": "第五轮才轮到32号楼，280，", "en": "Only in round 5 does Building 32 come up, at 280." },
+      { "at": "终点", "text": "终点定下来了，就可以停了。", "en": "The destination is settled, so we can stop." }
+    ]
+  },
+  {
+    "id": "s10a",
+    "scene": "10 为什么不会再变小",
+    "speak": "为什么定下来的点，dist不会再变小？",
+    "subs": [
+      { "at": "为什么", "text": "为什么定下来的点，dist不会再变小？", "en": "Why can't a settled vertex's dist get any smaller?" }
+    ]
+  },
+  {
+    "id": "s10b",
+    "scene": "10 为什么不会再变小",
+    "speak": "它是剩下的点里离起点最近的，别的路要绕过来，光走到另一个没确定的点就不比它短了，后面再加上边长只会更长。",
+    "subs": [
+      { "at": "它是", "text": "它是剩下的点里离起点最近的，", "en": "It was the closest to the start among the remaining vertices." },
+      { "at": "别的路", "text": "别的路要绕过来，光走到另一个没确定的点就不比它短了，", "en": "Any other route must detour via another unsettled vertex, and just getting there is already no shorter;" },
+      { "at": "后面", "text": "后面再加上边长只会更长。", "en": "adding more edges after that only makes it longer." }
+    ]
+  },
+  {
+    "id": "s10c",
+    "scene": "10 为什么不会再变小",
+    "speak": "所以迪杰斯特拉要求边长不能是负数。",
+    "subs": [
+      { "at": "所以", "text": "所以迪杰斯特拉要求边长不能是负数。", "en": "That's why Dijkstra requires that no edge length is negative." }
+    ]
+  },
+  {
+    "id": "s11a",
+    "scene": "11 读出路径",
+    "speak": "最后顺着path往回读：C的前一个是B，B的前一个是D，D的前一个是G。",
+    "subs": [
+      { "at": "最后", "text": "最后顺着path往回读：", "en": "Finally, read path backwards:" },
+      { "at": "C的", "text": "C的前一个是B，B的前一个是D，D的前一个是G。", "en": "before C comes B, before B comes D, before D comes G." }
+    ]
+  },
+  {
+    "id": "s11b",
+    "scene": "11 读出路径",
+    "speak": "倒过来就是G到D到B再到C，一共280米，正好是导航给的那条路。",
+    "subs": [
+      { "at": "倒过来", "text": "倒过来就是G到D到B再到C，一共280米，", "en": "Reversed: G to D to B to C, 280 m in total," },
+      { "at": "正好", "text": "正好是导航给的那条路。", "en": "exactly the route the navigation gave." }
+    ]
+  }
+]

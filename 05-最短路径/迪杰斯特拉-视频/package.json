@@ -1,0 +1,34 @@
+{
+  "name": "dkm-dijkstra-video",
+  "version": "1.0.0",
+  "description": "Dijkstra's algorithm explainer on the campus map (narrated, 2026-11-19)",
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "@remotion/cli": "4.0.529",
+    "@remotion/fonts": "4.0.529",
+    "@remotion/media": "4.0.529",
+    "@remotion/three": "4.0.529",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "remotion": "4.0.529",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/three": "0.187.0",
+    "@types/web": "0.0.166",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "render": "remotion render src/index.ts Dijkstra out/Dijkstra.mp4 --gl=angle --concurrency=8",
+    "render:bgm02a": "remotion render src/index.ts Dijkstra out/Dijkstra-bgm02a.mp4 --gl=angle --concurrency=8 --env-file=bgm-02a.env",
+    "render:bgm02b": "remotion render src/index.ts Dijkstra out/Dijkstra-bgm02b.mp4 --gl=angle --concurrency=8 --env-file=bgm-02b.env",
+    "render:bgm02c": "remotion render src/index.ts Dijkstra out/Dijkstra-bgm02c.mp4 --gl=angle --concurrency=8 --env-file=bgm-02c.env",
+    "render:bgm02c-freepats": "remotion render src/index.ts Dijkstra out/Dijkstra-bgm02c-freepats.mp4 --gl=angle --concurrency=8 --env-file=bgm-02c-freepats.env",
+    "render:bgm02c-karoryfer": "remotion render src/index.ts Dijkstra out/Dijkstra-bgm02c-karoryfer.mp4 --gl=angle --concurrency=8 --env-file=bgm-02c-karoryfer.env"
+  }
+}
