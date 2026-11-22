@@ -4,7 +4,7 @@
 
 ## 现状（2026-11-23）
 
-- **成片第四版**：`迪杰斯特拉算法.mp4`，2:37（157.06 s，4710 帧），1920×1080、30 fps、H.264 + AAC 48 kHz，响度 −16.1 LUFS、真峰值 −3.3 dBTP；BGM = `dijkstra-02c-freepats`（C 分段 + FreePats 真吉他）。待用户看片。
+- **成片第四版**：`迪杰斯特拉算法.mp4`，2:37（157.06 s，4710 帧），1920×1080、30 fps、H.264 + AAC 48 kHz，响度 −16.1 LUFS、真峰值 −3.3 dBTP；BGM = `dijkstra-02c-freepats`（C 分段 + FreePats 真吉他）。**2026-11-23 用户看过、已上传 B 站（定稿）**。"已知问题 / 可改进"里那几处拿不准的冗余项用户没再提，按现状发布。
 - **11-23 按用户看 `-BGM-C分段-freepats.mp4` 的意见改了四处**（旁白、配音、字幕、时间线段落边界、片长、BGM 文件都没动，没调 MiniMax 接口）：
   1. **BGM 定为 freepats**：`Dijkstra.tsx` 里 `REMOTION_BGM` 不设时默认 `dijkstra-02c-freepats`，`pnpm render` 直接出主成片；白名单和各 `bgm-*.env` 照旧能用。
   2. **3D 楼块没跟地图一起消失**（第 3 镜结尾图抬起后楼块还在）：原因是 `Map3D.tsx` 里楼块材质写的 `transparent={opacity < 1}`——材质在不透明时建好，之后再打开 transparent，three.js 不会重编着色器（"不透明"是编进着色器的），连续渲染时楼块的 opacity 一直不生效（单帧 `remotion still` 看不出来，因为每帧都新建材质）。改成 transparent 一直开着，楼块和底图同一条曲线退到 0。第 11 镜揭晓时地图 / 楼块回来那段照常（看过 4514–4640 各帧）。全片别的换场逐个抽帧看过，没发现别的没退干净的元素。
