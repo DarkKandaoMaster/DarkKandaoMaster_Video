@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>最小生成树（Prim 与 Kruskal）</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #E9E4DA; overflow: hidden; }
+  canvas { position: absolute; left: 0; top: 0; display: block; outline: none; }
+  #gl { pointer-events: none; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="cv" tabindex="0"></canvas>
+<script>/*THREE*/</script>
+<script>const DATA = /*DATA*/null;</script>
+<script>
+'use strict';
+/* =====================================================================
+   最小生成树（Prim + Kruskal）· 课堂版（DFS / BFS 课堂版第三版的姊妹篇；单文件、离线、不配音，老师自己讲）
+   讲法照 B 站「蓝不过海呀」《图-最小生成树》的顺序。按 1920×1080 设计，按窗口大小等比缩放。全部手动，一按一步。八段：
+   1 树（回顾）  2 生成树  3 城市修路（3D）  4 Prim 加点法  5 Prim：不唯一 / 稠密图
+   6 Kruskal 加边法  7 Kruskal：不唯一 / 边权和唯一 / 稀疏图  8 小结
+   3D 只用在第 3 段（城市修路），算法本身全是平面图（边权要一眼看清）。没有 WebGL / 太卡 / ?mode=2d 时第 3 段用 2D 画法，字和步数一样。
+   框架（播放器、缩放、文字、字号记录、自动降级、测试接口）照搬 BFS 课堂版第三版。
+   ===================================================================== */
+
+// ---------------- 配色与字体（"图论·暖白"，和 DFS / BFS 课堂版一致） ----------------
+const COL = {
+  bg: '#FAF7F0', dot: 'rgba(70, 60, 40, 0.085)', ink: '#1F2430', ink2: '#555B6B', ink3: '#959AA6',
+  edge: '#CFC8BA', vStroke: '#2A2F3B', card: '#FFFFFF', cardLine: '#E5DED0',
+  bad: '#E03131', orange: '#E8590C', blue: '#1C7ED6', green: '#2B8A3E', purple: '#9C36B5',
+  letterbox: '#E9E4DA', slab: '#EFE6D5', road: '#A69D8E', pad: '#E7DFCF',
+};
+const PC = COL.orange, KC = COL.blue;          // Prim 用橙色，Kruskal 用蓝色
+const FONT_SANS = '"Microsoft YaHei", "微软雅黑", "PingFang SC", sans-serif';
+const FONT_MONO = 'Consolas, "Microsoft YaHei", monospace';
+const FONT_V = 'Cambria, "Times New Roman", serif';
+
+const QS = new URLSearchParams(location.search);
+const REC = QS.has('record');      // 录屏 / 截图模式：手动时钟
+
+// ---------------- 小工具 ----------------
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const easeBack = (t) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const prog = (t, start, dur, ease) => { const x = clamp01((t - start) / dur); return ease ? ease(x) : x; };
+const hex2rgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const mixHex = (a, b, t) => { const x = hex2rgb(a), y = hex2rgb(b); const c = (i) => Math.round(lerp(x[i], y[i], t)).toString(16).padStart(2, '0'); return '#' + c(0) + c(1) + c(2); };
+const tint = (c, k) => mixHex('#FFFFFF', c, k === undefined ? 0.18 : k);
+const deep = (c, k) => mixHex(c, '#000000', k === undefined ? 0.22 : k);
+const vn = (v) => 'v' + v;
+const pmix = (a, b, k) => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
+
+let manualT = 0;
+const now = () => (REC ? manualT : performance.now() / 1000);
+
+// ---------------- 画布与缩放 ----------------
+const cv = document.getElementById('cv');
+const glc = document.getElementById('gl');
+const ctx = cv.getContext('2d');
+let VIEW = { s: 1, ox: 0, oy: 0, dpr: 1 };
+let BGIMG = null;
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const s = Math.min(w / 1920, h / 1080);
+  VIEW = { s, ox: (w - 1920 * s) / 2, oy: (h - 1080 * s) / 2, dpr };
+  glc.style.left = VIEW.ox + 'px'; glc.style.top = VIEW.oy + 'px'; glc.style.width = 1920 * s + 'px'; glc.style.height = 1080 * s + 'px';
+  if (W3 && W3.ok) W3.r.setSize(Math.round(1920 * s * Math.min(dpr, 1.5)), Math.round(1080 * s * Math.min(dpr, 1.5)), false);
+}
+const baseTransform = () => ctx.setTransform(VIEW.dpr * VIEW.s, 0, 0, VIEW.dpr * VIEW.s, VIEW.dpr * VIEW.ox, VIEW.dpr * VIEW.oy);
+function makeBg() {        // 暖白底 + 淡点阵（画一次，之后整张贴）
+  const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const g = c.getContext('2d');
+  g.fillStyle = COL.bg; g.fillRect(0, 0, 1920, 1080); g.fillStyle = COL.dot;
+  for (let y = 18; y < 1080; y += 36) for (let x = 18; x < 1920; x += 36) { g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill(); }
+  BGIMG = c;
+}
+
+// =====================================================================
+//  图数据（build.py 从 data/graph.json 内联）
+// =====================================================================
+function mkGraph(d) {
+  const n = d.n;
+  const edges = d.edges.map((e, i) => ({ id: i, a: e[0], b: e[1], w: e[2] === undefined ? null : e[2] }));
+  const pos = {}; for (let v = 1; v <= n; v++) pos[v] = { x: d.pos[v][0], y: d.pos[v][1] };
+  const eid = {}; edges.forEach((e) => { eid[e.a + '-' + e.b] = e.id; eid[e.b + '-' + e.a] = e.id; });
+  return { n, edges, pos, eid };
+}
+const G = mkGraph(DATA.G), TREE = mkGraph(DATA.tree);
+const EI = (a, b) => G.eid[a + '-' + b];
+const EW = (id) => G.edges[id].w;
+const ename = (id) => `${vn(G.edges[id].a)}–${vn(G.edges[id].b)}`;
+const sumOf = (ids) => ids.reduce((s, id) => s + EW(id), 0);
+const EXAMPLE = DATA.exampleTree.map(([a, b]) => EI(a, b));          // 举例用的生成树（边权和 24）
+
+// =====================================================================
+//  算法
+//  Prim：每一轮先记下"点亮了哪些点、树里有哪些边、每个没点亮的点离点亮部分多近（经过哪条边）、横跨的边、最小值、并列的点"，再点亮一个。
+//  prefer = 出现并列时选哪个点（不给就选编号小的）。
+// =====================================================================
+function primRun(start, prefer) {
+  const lit = [start], tree = [], rounds = [];
+  while (lit.length < G.n) {
+    const dist = {};
+    for (let v = 1; v <= G.n; v++) {
+      if (lit.includes(v)) continue;
+      let best = null;
+      G.edges.forEach((e) => {
+        const o = e.a === v ? e.b : e.b === v ? e.a : 0;
+        if (o && lit.includes(o) && (!best || e.w < best.d || (e.w === best.d && o < best.via))) best = { d: e.w, via: o, e: e.id };
+      });
+      dist[v] = best;
+    }
+    const cand = Object.keys(dist).map(Number).filter((v) => dist[v]);
+    const min = Math.min(...cand.map((v) => dist[v].d));
+    const ties = cand.filter((v) => dist[v].d === min);
+    const pick = ties.length > 1 && prefer && ties.includes(prefer) ? prefer : ties[0];
+    const cross = G.edges.filter((e) => lit.includes(e.a) !== lit.includes(e.b)).map((e) => e.id);
+    rounds.push({ lit: lit.slice(), tree: tree.slice(), dist, cross, min, ties, pick, edge: dist[pick].e, via: dist[pick].via });
+    lit.push(pick); tree.push(dist[pick].e);
+  }
+  return { start, rounds, lit, tree, sum: sumOf(tree) };
+}
+// 森林里 a 到 b 的路（顶点序列）；不连通返回 null
+function forestPath(ids, a, b) {
+  const nb = {}; for (let v = 1; v <= G.n; v++) nb[v] = [];
+  ids.forEach((id) => { const e = G.edges[id]; nb[e.a].push(e.b); nb[e.b].push(e.a); });
+  const par = { [a]: 0 }, q = [a];
+  while (q.length) { const u = q.shift(); if (u === b) break; nb[u].forEach((w) => { if (par[w] === undefined) { par[w] = u; q.push(w); } }); }
+  if (par[b] === undefined) return null;
+  const p = [b]; while (p[0] !== a) p.unshift(par[p[0]]);
+  return p;
+}
+// Kruskal：边按权从小到大（同权按端点编号），prefer = 同权里先看哪条；每条边看两端是否已连通，不连通就加，加满 n − 1 条就停
+function kruskalRun(prefer) {
+  const order = G.edges.slice().sort((x, y) => x.w - y.w || x.a - y.a || x.b - y.b).map((e) => e.id);
+  if (prefer !== undefined) { const i = order.indexOf(prefer), j = order.findIndex((id) => EW(id) === EW(prefer)); order.splice(i, 1); order.splice(j, 0, prefer); }
+  const tree = [], steps = [];
+  for (const id of order) {
+    if (tree.length === G.n - 1) break;
+    const e = G.edges[id], path = forestPath(tree, e.a, e.b);
+    // 同权的、还没看过、此刻也能加的边（≥ 2 条 = 真的可以任选）
+    const rest = order.slice(order.indexOf(id)).filter((x) => EW(x) === e.w && !forestPath(tree, G.edges[x].a, G.edges[x].b));
+    steps.push({ e: id, ok: !path, path, before: tree.slice(), tie: !path && rest.length >= 2 ? rest : null });
+    if (!path) tree.push(id);
+  }
+  return { order, steps, tree, sum: sumOf(tree) };
+}
+const PRIM_A = primRun(1);                    // 并列时先选 v4（视频的选法）
+const PRIM_TIE = PRIM_A.rounds.find((r) => r.ties.length > 1);
+const PRIM_B = primRun(1, PRIM_TIE.ties.find((v) => v !== PRIM_TIE.pick));   // 先选 v6
+const KRU_A = kruskalRun();                   // 两条 4 先看 v3–v4（视频的选法）
+const KTIE = KRU_A.steps.find((s) => s.tie);
+const KRU_B = kruskalRun(KTIE.tie.find((id) => id !== KTIE.e));                // 先看 v3–v6
+// 视频在点亮 v2 那一轮专门指出：那条 3（v2–v5）两头都没点亮，不算
+const PRIM_TRAP_PICK = 2;
+const TRAP_R = PRIM_A.rounds.findIndex((r) => r.pick === PRIM_TRAP_PICK);
+const TRAP_E = (() => { const r = PRIM_A.rounds[TRAP_R]; const out = G.edges.filter((e) => !r.lit.includes(e.a) && !r.lit.includes(e.b) && e.w < r.min); out.sort((x, y) => x.w - y.w); return out[0].id; })();
+const diffEdges = (X, Y) => X.filter((id) => !Y.includes(id));
+
+// =====================================================================
+//  步骤表（每按一下走一步）
+// =====================================================================
+const SEC_NAMES = ['树', '生成树', '城市修路', 'Prim 加点法', 'Prim 小结', 'Kruskal 加边法', 'Kruskal 小结', '小结'];
+function primPlan() {
+  const S = [{ m: 'intro' }, { m: 'start' }, { m: 'dim' }, { m: 'light0' }];
+  PRIM_A.rounds.forEach((r, k) => {
+    S.push({ m: 'ask', r: k });
+    if (r.ties.length > 1) S.push({ m: 'tie', r: k });
+    if (k === TRAP_R) S.push({ m: 'trap', r: k });
+    S.push({ m: 'light', r: k });
+  });
+  S.push({ m: 'done' });
+  return S;
+}
+function kruPlan() {
+  const S = [{ m: 'intro' }, { m: 'unplug' }, { m: 'sort' }];
+  KRU_A.steps.forEach((s, j) => {
+    if (j === 0) { S.push({ m: 'first', j }); S.push({ m: 'rule', j }); }
+    else if (s.tie) S.push({ m: 'tie', j });
+    else S.push({ m: 'ask', j });
+    S.push({ m: s.ok ? 'ok' : 'rej', j });
+  });
+  S.push({ m: 'done' });
+  return S;
+}
+const PRIM_PLAN = primPlan(), KRU_PLAN = kruPlan();
+let STEPS = [], SEC_FIRST = {};
+function buildSteps() {
+  const S = [], add = (o) => S.push(o);
+  for (let n = 0; n <= 5; n++) add({ sec: 1, kind: 'intro', n, lay: n === 0 ? 'title' : 'tree' });
+  for (let n = 0; n <= 3; n++) add({ sec: 2, kind: 'span', n, lay: 'left' });
+  for (let n = 0; n <= 5; n++) add({ sec: 3, kind: 'city', n, lay: 'left', d3: true });
+  PRIM_PLAN.forEach((p, n) => add(Object.assign({ sec: 4, kind: 'prim', n, lay: 'left' }, p)));
+  for (let n = 0; n <= 3; n++) add({ sec: 5, kind: 'pcmp', n, lay: n >= 2 ? 'left' : 'cmp', solo: n >= 2 });     // 后两步：只留一张原图（左），字在右栏
+  KRU_PLAN.forEach((p, n) => add(Object.assign({ sec: 6, kind: 'kru', n, lay: 'left' }, p)));     // 第二版：一张大图（边抽掉后在同一张图上长出生成树），边的小方块在右栏
+  for (let n = 0; n <= 4; n++) add({ sec: 7, kind: 'kcmp', n, lay: n >= 3 ? 'left' : 'cmp', solo: n >= 3 });
+  for (let n = 0; n <= 2; n++) add({ sec: 8, kind: 'end', n, lay: 'none' });
+  SEC_FIRST = {}; S.forEach((o, i) => { if (SEC_FIRST[o.sec] === undefined) SEC_FIRST[o.sec] = i; });
+  STEPS = S;
+}
+buildSteps();
+
+// ---------------- 布局：每块图（g = 例图 / t = 第 1 段的树 / f = Kruskal 右边的森林 / A、B = 两种结果）的中心、缩放、透明度，换步时 0.8 秒平滑过去 ----------------
+// 第二版（2026-11-19，字放大）：图尽量占满画面。单图页：图在左（高约 920px），字在右栏；Kruskal / 两种结果：左右两张图各占半屏。
+const SLOTS = ['g', 't', 'f', 'A', 'B'];
+const HIDE = { g: { cx: 510, cy: 606, s: 1.55 }, t: { cx: 1060, cy: 698, s: 2.0 }, f: { cx: 1470, cy: 585, s: 1.25 }, A: { cx: 450, cy: 575, s: 1.25 }, B: { cx: 1470, cy: 575, s: 1.25 } };
+function mkLay(o) { const L = {}; SLOTS.forEach((k) => { L[k] = Object.assign({ a: 0 }, HIDE[k], o[k] || {}); }); return L; }
+const LAYS = {
+  title: mkLay({ g: { cx: 960, cy: 680, s: 1.4, a: 1 } }),
+  tree: mkLay({ g: { cx: 960, cy: 680, s: 1.4, a: 0 }, t: { a: 1 } }),
+  left: mkLay({ g: { cx: 510, cy: 606, s: 1.55, a: 1 } }),
+  kru: mkLay({ g: { cx: 450, cy: 585, s: 1.25, a: 1 }, f: { a: 1 } }),
+  cmp: mkLay({ g: { cx: 510, cy: 606, s: 1.55, a: 0 }, A: { a: 1 }, B: { a: 1 } }),
+  none: mkLay({ g: { cx: 450, cy: 585, s: 1.25, a: 0 } }),
+};
+let LCUR = JSON.parse(JSON.stringify(LAYS.title));
+
+// ---------------- 播放状态 ----------------
+const PH = { i: 0, t0: 0, layFrom: null, layT0: -100 };
+const stepNow = () => STEPS[PH.i];
+function goStep(i, instant) {
+  i = Math.max(0, Math.min(STEPS.length - 1, i));
+  const was3D = use3D(STEPS[PH.i]);
+  PH.i = i; PH.t0 = instant ? now() - 100 : now();
+  PH.layFrom = instant ? null : JSON.parse(JSON.stringify(LCUR)); PH.layT0 = now();
+  camStepChange(instant || !was3D);
+}
+function curLay() {
+  const T = LAYS[stepNow().lay];
+  if (!PH.layFrom) return T;
+  const k = prog(now() - PH.layT0, 0, 0.8, easeIO);
+  if (k >= 1) { PH.layFrom = null; return T; }
+  const out = {}; SLOTS.forEach((s) => { out[s] = {}; for (const key in T[s]) out[s][key] = lerp(PH.layFrom[s][key], T[s][key], k); }); return out;
+}
+const CITY_DUR = [2.2, 2.0, 0.8, 0.8, 3.4, 2.6];
+function stepDur(o) {
+  switch (o.kind) {
+    case 'intro': return [1.0, 1.3, 2.2, 1.0, 1.0, 1.8][o.n];
+    case 'span': return [1.8, 1.8, 1.4, 1.4][o.n];
+    case 'city': return CITY_DUR[o.n];
+    case 'prim': return { intro: 1.0, start: 1.0, dim: 1.3, light0: 1.0, ask: 1.4, tie: 1.0, trap: 1.0, light: 1.5, done: 1.8 }[o.m];
+    case 'pcmp': return [1.4, 2.8, 2.5, 1.0][o.n];              // 第 3 步：6 个点轮流闪一下（约 2.4 秒）
+    case 'kcmp': return [1.4, 2.8, 1.2, 2.9, 1.0][o.n];         // 第 4 步：10 条边按从小到大轮流闪一下（约 2.8 秒）
+    case 'kru': return { intro: 1.0, unplug: 1.4, sort: 2.2, first: 1.0, rule: 1.0, ask: 1.0, tie: 1.0, ok: 1.5, rej: 1.5, done: 1.6 }[o.m];
+    case 'end': return 1.2;
+    default: return 1.0;
+  }
+}
+function next() {
+  const dt = now() - PH.t0;
+  if (dt < stepDur(stepNow())) { PH.t0 = now() - 100; PH.layFrom = null; camFinish(); return; }   // 动画没放完：先放完
+  if (PH.i < STEPS.length - 1) goStep(PH.i + 1);
+}
+function prev() { if (PH.i > 0) goStep(PH.i - 1, true); }
+function jumpSec(n) { if (SEC_FIRST[n] !== undefined) goStep(SEC_FIRST[n]); }
+function lastOfSec(sec) { let k = SEC_FIRST[sec]; while (k + 1 < STEPS.length && STEPS[k + 1].sec === sec) k++; return k; }
+function enter() { goStep(lastOfSec(stepNow().sec)); }                      // Enter：跳到本段最后一步
+function restart() { goStep(SEC_FIRST[stepNow().sec]); }                    // R：回到本段开头
+let toast = null;
+function showToast(text) { toast = { text, t0: now() }; }
+
+// =====================================================================
+//  文字：v1 这种写法自动排成"斜体 v + 下标"
+// =====================================================================
+function fontOf(size, weight, mono) { return `${Math.max(700, weight || 700)} ${size}px ${mono ? FONT_MONO : FONT_SANS}`; }
+const vFont = (size) => `italic 700 ${Math.round(size * 1.08)}px ${FONT_V}`;
+const subFont = (size) => `700 ${Math.round(size * 0.62)}px ${FONT_SANS}`;
+function segsOf(str, mono) {
+  if (mono) return [{ s: str }];
+  const out = [], re = /v(\d+)/g; let last = 0, m;
+  while ((m = re.exec(str))) { if (m.index > last) out.push({ s: str.slice(last, m.index) }); out.push({ v: m[1] }); last = re.lastIndex; }
+  if (last < str.length) out.push({ s: str.slice(last) });
+  return out;
+}
+function segW(g, size, weight, mono) {
+  if (g.s !== undefined) { ctx.font = fontOf(size, weight, mono); return ctx.measureText(g.s).width; }
+  ctx.font = vFont(size); const a = ctx.measureText('v').width; ctx.font = subFont(size); return a + ctx.measureText(g.v).width + size * 0.06;
+}
+function segDraw(g, x, y, size, weight, mono, color, halo) {      // halo > 0：只描底边（第一遍）；否则只填字（第二遍）
+  const strokeFill = (s, xx, yy) => { if (halo) { ctx.lineJoin = 'round'; ctx.lineWidth = halo; ctx.strokeStyle = 'rgba(250,247,240,0.96)'; ctx.strokeText(s, xx, yy); } else { ctx.fillStyle = color; ctx.fillText(s, xx, yy); } };
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  if (g.s !== undefined) { ctx.font = fontOf(size, weight, mono); strokeFill(g.s, x, y); return; }
+  ctx.font = vFont(size); const a = ctx.measureText('v').width; strokeFill('v', x, y - size * 0.06);
+  ctx.font = subFont(size); strokeFill(g.v, x + a + size * 0.03, y + size * 0.26);
+}
+function normParts(p) { return typeof p === 'string' ? [[p, COL.ink]] : p; }
+function partsText(p) { return normParts(p).map((q) => q[0]).join(''); }
+function measureParts(parts, size, weight, mono) { let w = 0; for (const q of normParts(parts)) for (const g of segsOf(q[0], mono)) w += segW(g, size, weight, mono); return w; }
+// 量字号用：FLOG.on 时把这一帧画的每一段字记下来（实际像素字号 = 字号 × 当前缩放，坐标换回 1920×1080 设计稿）
+const FLOG = { on: false, list: [] };
+function drawParts(parts, x, y, size, o) {
+  o = o || {}; parts = normParts(parts);
+  const W = measureParts(parts, size, o.weight, o.mono);
+  const x0 = o.align === 'left' ? x : o.align === 'right' ? x - W : x - W / 2;
+  if (FLOG.on) {
+    const m = ctx.getTransform(), b = VIEW.dpr * VIEW.s, sc = Math.hypot(m.a, m.b) / b;
+    const X = (m.a * x0 + m.c * y + m.e - VIEW.dpr * VIEW.ox) / b, Y = (m.b * x0 + m.d * y + m.f - VIEW.dpr * VIEW.oy) / b;
+    FLOG.list.push({ s: partsText(parts), size: Math.round(size * sc * 10) / 10, weight: Math.max(700, o.weight || 700), role: o.role || 'text', mono: !!o.mono,
+      x: Math.round(X), y: Math.round(Y), w: Math.round(W * sc), h: Math.round(size * sc), alpha: Math.round((o.alpha === undefined ? 1 : o.alpha) * ctx.globalAlpha * 100) / 100 });
+  }
+  ctx.save(); ctx.globalAlpha *= o.alpha === undefined ? 1 : o.alpha;
+  for (const pass of o.halo ? [o.halo, 0] : [0]) {
+    let xx = x0;
+    for (const q of parts) for (const g of segsOf(q[0], o.mono)) { segDraw(g, xx, y, size, o.weight, o.mono, q[1] || COL.ink, pass); xx += segW(g, size, o.weight, o.mono); }
+  }
+  ctx.restore();
+  return W;
+}
+function drawItems(items, dt) {
+  for (const it of items) {
+    const a = it.delay === undefined ? 1 : prog(dt, it.delay, 0.5, easeOut);
+    if (a <= 0.001) continue;
+    ctx.save(); ctx.translate(0, (1 - a) * 14);
+    drawParts(it.p, it.x, it.y, it.size, { align: it.align, weight: it.weight || 800, alpha: a * (it.alpha === undefined ? 1 : it.alpha), halo: it.halo, role: it.role });
+    ctx.restore();
+  }
+}
+function vname(v, x, y, size, color, alpha, role) { drawParts([['v' + v, color]], x, y, size, { alpha, weight: 800, role: role || 'vname' }); }
+function roundRect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+
+// ---------------- 基本画法：线、顶点、边权圆牌、叉 ----------------
+function line(a, b, w, color, alpha, dash) {
+  if (alpha <= 0.001) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.lineWidth = w; if (dash) ctx.setLineDash(dash);
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore();
+}
+function drawVertexAt(v, p, R, vf, st, alpha) {
+  if (alpha <= 0.001) return;
+  ctx.save(); ctx.globalAlpha = alpha;
+  if (st.ring) { ctx.beginPath(); ctx.arc(p.x, p.y, R + 11, 0, Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = st.ring; ctx.globalAlpha = alpha * (st.ringA === undefined ? 1 : st.ringA); if (st.ringDash) ctx.setLineDash(st.ringDash); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = alpha; }
+  ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2); ctx.fillStyle = st.fill; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = st.stroke; ctx.stroke();
+  ctx.restore();
+  if (v) vname(v, p.x, p.y + 1, vf, st.text, alpha);
+}
+function drawX(p, r, color, alpha) {
+  if (alpha <= 0.001) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(p.x - r, p.y - r); ctx.lineTo(p.x + r, p.y + r); ctx.moveTo(p.x + r, p.y - r); ctx.lineTo(p.x - r, p.y + r); ctx.stroke(); ctx.restore();
+}
+function drawPill(p, w, size, color, alpha, o) {      // 边权：一个圆牌（底色 + 一圈边 + 数字）
+  if (alpha <= 0.001) return;
+  o = o || {}; const r = size * 0.62;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fillStyle = o.fill || COL.bg; ctx.fill();
+  ctx.lineWidth = o.lw || 3; ctx.strokeStyle = o.ring || color; ctx.stroke(); ctx.restore();
+  drawParts([[String(w), o.text || color]], p.x, p.y + size * 0.03, size, { weight: 800, alpha, role: 'weight' });
+}
+function pulseRing(p, R, color, alpha) {
+  const k = ((now() - PH.t0) % 1.4) / 1.4;
+  ctx.save(); ctx.globalAlpha = alpha * (1 - k); ctx.beginPath(); ctx.arc(p.x, p.y, R + 8 + 30 * k, 0, Math.PI * 2); ctx.lineWidth = 7 - 4 * k; ctx.strokeStyle = color; ctx.stroke(); ctx.restore();
+}
+const pulseK = () => ((now() - PH.t0) % 1.4) / 1.4;
+
+// ---------------- 一块图：按布局 slot 摆放；每条边 / 每个顶点的样子由 opt 决定 ----------------
+// 第二版：字号不再跟着图缩放，一律顶点半径 60、顶点名 60px、边权 64px（图的缩放只改变点和点之间的距离）
+const slotR = () => 60;
+const slotVF = () => 60;
+const slotWF = () => 64;
+const SP = (slot, L) => { const S = (L || LCUR)[slot]; return (v) => ({ x: S.cx + G.pos[v].x * S.s, y: S.cy + G.pos[v].y * S.s }); };
+// edge(e) → { color, w, alpha, dash, k（0..1 画到哪）, from（从哪头画起）, pill（false = 不画权）, pc（圆牌颜色）, pa（圆牌透明度）, pfill, cross（圆牌打叉）, hide }
+// vert(v) → { fill, stroke, text, alpha, ring, ringDash }；mid(P, R, A) 画在边和顶点之间；after(P, R, A) 画在最上面
+function drawGraph(slot, opt) {
+  const L = LCUR[slot], A = L.a * (opt.alpha === undefined ? 1 : opt.alpha); if (A <= 0.001) return;
+  const P = SP(slot), R = slotR(L.s), vf = slotVF(L.s), wf = slotWF(L.s);
+  const es = G.edges.map((e) => Object.assign({ color: COL.edge, w: 7, alpha: 1, pill: true, pc: COL.ink, pring: COL.edge, pa: 1 }, opt.edge ? opt.edge(e) : {}));
+  G.edges.forEach((e, i) => {
+    const s = es[i]; if (s.hide) return;
+    let a = P(e.a), b = P(e.b); if (s.from === e.b) [a, b] = [b, a];
+    line(a, s.k === undefined ? b : pmix(a, b, s.k), s.w, s.color, A * s.alpha, s.dash);
+  });
+  if (opt.mid) opt.mid(P, R, A);
+  G.edges.forEach((e, i) => { const s = es[i]; if (!s.hide && s.cross) drawX(pmix(P(e.a), P(e.b), 0.3), 17, COL.bad, A * Math.max(0.65, s.alpha) * s.cross); });   // 叉打在线上，不压住边权
+  G.edges.forEach((e, i) => {
+    const s = es[i]; if (s.hide || !s.pill) return;
+    const ka = s.k === undefined ? 1 : clamp01((s.k - 0.5) / 0.3);
+    drawPill(pmix(P(e.a), P(e.b), 0.5), e.w, wf, s.pc, A * s.alpha * s.pa * ka, { ring: s.pring, fill: s.pfill, text: s.ptext, lw: s.plw });
+  });
+  for (let v = 1; v <= G.n; v++) {
+    const st = Object.assign({ fill: '#FFFFFF', stroke: COL.vStroke, text: COL.ink, alpha: 1 }, opt.vert ? opt.vert(v) : {});
+    drawVertexAt(v, P(v), R, vf, st, A * st.alpha);
+  }
+  if (opt.after) opt.after(P, R, A);
+}
+const LIT_V = (c) => ({ fill: c, stroke: deep(c), text: '#FFFFFF' });
+
+// =====================================================================
+//  每一步的文字（画的和导出给核对脚本的是同一份）。原则：标题一句话，说明最多一行；解释由老师口头讲（README）。
+// =====================================================================
+const XR = 1040;               // 右栏文字的左边（右栏宽 840px）
+const LY = [80, 190];          // 标题 100px、说明 76px
+const TS = 100, DS = 76;
+const ROWY = (j) => 190 + j * 110;
+function content(o) {
+  const it = [];
+  const P = (p, x, y, size, extra) => it.push(Object.assign({ p, x, y, size }, extra || {}));
+  const R = (lines) => lines.forEach((l, j) => { if (l) P(l[0], XR, LY[j], j === 0 ? TS : DS, Object.assign({ align: 'left', role: j === 0 ? 'title' : 'desc' }, l[1] || {})); });
+  const C = (lines) => lines.forEach((l, j) => { if (l) P(l[0], 960, LY[j], j === 0 ? TS : DS, Object.assign({ role: j === 0 ? 'title' : 'desc' }, l[1] || {})); });
+  const ink = COL.ink, ink2 = COL.ink2;
+  switch (o.kind) {
+    case 'intro': {
+      if (o.n === 0) { P('最小生成树', 960, 96, 132, { role: 'title' }); break; }
+      C([[o.n === 1 ? [['先回顾：', ink], ['树', PC]] : INTRO_ROWS[o.n - 2]]]);
+      break;
+    }
+    case 'span': {
+      if (o.n === 0) R([[[['生成树', PC]]], [[['从图里', ink], ['摘出一棵树', PC]], { delay: 0.3 }]]);
+      if (o.n === 1) R([[[['生成树', PC]]]]);
+      if (o.n === 1) SPAN_ROWS.forEach((r, j) => P(r, XR, ROWY(j), DS, { align: 'left', role: 'desc', delay: 0.2 + 0.4 * j }));
+      if (o.n === 2) R([[[['边权和 = ', ink], [String(sumOf(EXAMPLE)), PC]]]]);      // 5 个权值在图上的橙色圆牌里，老师念出 6 + 5 + 3 + 6 + 4
+      if (o.n === 3) R([[[['最小生成树', PC]]], [[['= 边权和', ink], ['最小', PC]], { delay: 0.3 }]]);
+      break;
+    }
+    case 'city': {
+      const H = { halo: 14 };
+      if (o.n === 0) R([[[['顶点 = ', ink], ['城市', PC]], H]]);
+      if (o.n === 1) R([[[['边 = ', ink], ['修路的成本', PC]], H]]);
+      if (o.n === 2) R([[[['怎么修', ink], ['最省钱', PC], ['？', ink]], H]]);
+      if (o.n === 3) R([[[['至少修', ink], ['几条路', PC], ['？', ink]], H]]);
+      if (o.n === 4) R([[[[`${G.n - 1} 条 = `, ink], ['N − 1', PC]], H], [[['花 ', ink], [String(sumOf(EXAMPLE)), PC]], Object.assign({ delay: 0.4 }, H)]]);
+      if (o.n === 5) R([[[['路是双向的', ink]], H], [[['→ 针对', ink], ['无向图', PC]], Object.assign({ delay: 0.6 }, H)]]);
+      break;
+    }
+    case 'prim': R(primLines(o)); break;
+    case 'pcmp': {
+      const C2 = o.solo ? R : C;
+      if (o.n === 0) C([[[['先选 ', ink], [vn(PRIM_B.rounds[PRIM_A.rounds.indexOf(PRIM_TIE)].pick), PC], [' 呢？', ink]]]]);
+      if (o.n === 1) C([[[['最小生成树', ink], ['可能不唯一', PC]]]]);
+      if (o.n === 2) C2([[[['以', ink], ['点', PC], ['为核心', ink]]], [[['边是顺带的', ink2]], { delay: 0.3 }]]);
+      if (o.n === 3) C2([[[['与', ink], ['边数', PC], ['无关', ink]]], [[['→ 更适合', ink], ['稠密图', PC]], { delay: 0.3 }]]);
+      cmpLabels(o, 'p').forEach((x) => P(x.p, x.x, x.y, x.size, { role: x.role, delay: x.delay }));
+      break;
+    }
+    case 'kru': R(kruLines(o)); break;
+    case 'kcmp': {
+      const C2 = o.solo ? R : C;
+      if (o.n === 0) C([[[['先选 ', ink], [ename(KTIE.tie.find((id) => id !== KTIE.e)), KC], [' 呢？', ink]]]]);
+      if (o.n === 1) C([[[['最小生成树', ink], ['可能不唯一', KC]]]]);
+      if (o.n === 2) C([[[['但', ink], ['边权和', KC], ['一定唯一', ink]]]]);
+      if (o.n === 3) C2([[[['以', ink], ['边', KC], ['为核心', ink]]], [[['每条边：加或不加', ink2]], { delay: 0.3 }]]);
+      if (o.n === 4) C2([[[['与', ink], ['点数', KC], ['无关', ink]]], [[['→ 更适合', ink], ['稀疏图', KC]], { delay: 0.3 }]]);
+      cmpLabels(o, 'k').forEach((x) => P(x.p, x.x, x.y, x.size, { role: x.role, delay: x.delay }));
+      break;
+    }
+    case 'end': {
+      P('小结', 960, LY[0], TS, { role: 'title' });
+      P([['Prim', PC]], SUMX[0], SUMHY, 100, { role: 'label' });          // 两栏的栏头（100px），算标签
+      P([['Kruskal', KC]], SUMX[1], SUMHY, 100, { role: 'label' });
+      SUMMARY.filter((r) => r.step <= o.n).forEach((r, j) => {
+        const y = SUMY0 + j * SUMDY, d = r.step === o.n ? 0.15 : undefined;
+        if (r.s) P(r.s, 960, y + SUMSDY, 84, { delay: d, role: 'desc' });
+        else { P(r.l, SUMX[0], y, 92, { delay: d, role: 'desc' }); P(r.r, SUMX[1], y, 92, { delay: d === undefined ? undefined : d + 0.3, role: 'desc' }); }
+      });
+      break;
+    }
+  }
+  return it;
+}
+const INTRO_ROWS = [
+  [['5 个点，4 条边', COL.ink]],
+  [['N 个点 → ', COL.ink], ['N − 1 条边', PC]],
+  [['没有', COL.ink], ['环', PC]],
+  [['看成无向图：', COL.ink], ['连通', PC]],
+];
+const SPAN_ROWS = [
+  [[`${G.n - 1} 条边 = N − 1`, COL.ink]],
+  [['没有环', COL.ink]],
+  [['连通所有点', COL.ink]],
+];
+const SUMX = [540, 1380], SUMHY = 250, SUMY0 = 450, SUMDY = 170, SUMSDY = 40;
+const SUMMARY = [
+  { step: 0, l: [['加点法', PC]], r: [['加边法', KC]] },
+  { step: 1, l: [['更适合稠密图', COL.ink]], r: [['更适合稀疏图', COL.ink]] },
+  { step: 2, s: [['最小生成树可能不唯一，', COL.ink], ['边权和唯一', COL.ink]] },
+];
+// ---------------- 第 4 段 Prim 每一步的字 ----------------
+function primLines(o) {
+  const ink = COL.ink, r = o.r !== undefined ? PRIM_A.rounds[o.r] : null;
+  switch (o.m) {
+    case 'intro': return [[[['Prim 算法', PC]]], [[['（普里姆）', COL.ink2], ['加点法', PC]], { delay: 0.3 }]];
+    case 'start': return [[[['从 ', ink], [vn(PRIM_A.start), COL.green], [' 开始', ink]]], [[['任意点都行', COL.ink2]], { delay: 0.3 }]];
+    case 'dim': return [[[['先把图', ink], ['调暗', COL.ink2]]]];
+    case 'light0': return [[[['点亮 ', ink], [vn(PRIM_A.start), PC]]], [[['= 已在树里', ink]], { delay: 0.4 }]];
+    case 'ask': return o.r === 0 ? [[[['谁', ink], ['最近', PC], ['？', ink]]], [[['看连着', ink], ['点亮部分', PC], ['的边', ink]], { delay: 0.3 }]] : [[[['再找：', ink], ['谁最近？', PC]]]];
+    case 'tie': return [[[[r.ties.map(vn).join('、'), PC], [` 都是 ${r.min}`, ink]]], [[['→ 不唯一，任选', ink]], { delay: 0.3 }]];
+    case 'trap': return [[[['这条 ', ink], [String(EW(TRAP_E)), COL.bad], [' 呢？', ink]]], [[['没连着点亮部分 → ', ink], ['不算', COL.bad]], { delay: 0.3 }]];
+    case 'light': return [[[[r.ties.length > 1 ? '先选 ' : '', ink], [vn(r.pick), PC], [r.ties.length > 1 ? ' → 点亮' : ' 最近 → 点亮', ink]]]];
+    case 'done': return [[[['全部点亮', PC]]], [[['→ ', ink], ['最小生成树', PC]], { delay: 0.6 }]];
+  }
+  return [];
+}
+// ---------------- 第 6 段 Kruskal 每一步的字 ----------------
+function kruLines(o) {
+  const ink = COL.ink, s = o.j !== undefined ? KRU_A.steps[o.j] : null, e = s ? G.edges[s.e] : null;
+  const both = s ? `${vn(e.a)}、${vn(e.b)}` : '';
+  switch (o.m) {
+    case 'intro': return [[[['Kruskal 算法', KC]]], [[['（克鲁斯卡尔）', COL.ink2], ['加边法', KC]], { delay: 0.3 }]];
+    case 'unplug': return [[[['先把边', ink], ['抽掉', KC]]]];
+    case 'sort': return [[[['边：', ink], ['从小到大', KC]]]];
+    case 'first': return [[[['最小的：', ink], [String(e.w), KC]]]];
+    case 'rule': return [[[[both, KC], [' 连通吗？', ink]]], [[['连通就行，不必直连', COL.ink2]], { delay: 0.3 }]];
+    case 'ask': return [[[[both, KC], [' 连通吗？', ink]]]];
+    case 'tie': return [[[[`两条 ${e.w}：`, ink], ['任选一条', KC]]], [[['先看 ', ink], [ename(s.e), KC]], { delay: 0.3 }]];
+    case 'ok': return [[[['不连通 → ', ink], ['加', KC]]]];
+    case 'rej': return [[[['已连通 → ', ink], ['不加', COL.bad]]], [[['加了就成环', COL.ink2]], { delay: 0.3 }]];
+    case 'done': return [[[[`${G.n - 1} 条边 = `, ink], ['N − 1', KC]]], [[['→ 结束', ink]], { delay: 0.3 }]];
+  }
+  return [];
+}
+// ---------------- 第 5、7 段：两棵树下面的标签和边权和（第二版去掉了左边小的原图，两棵树放大到半屏；后两步只留一张图，不要标签） ----------------
+const CMP_LAB_Y = 958, CMP_SUM_Y = 1036;
+function cmpLabels(o, w) {
+  const out = [], c = w === 'p' ? PC : KC;
+  if (o.solo) return out;
+  const la = w === 'p' ? [vn(PRIM_TIE.pick), vn(PRIM_B.rounds[PRIM_A.rounds.indexOf(PRIM_TIE)].pick)] : [ename(KTIE.e), ename(KTIE.tie.find((id) => id !== KTIE.e))];
+  out.push({ p: [['先选 ', COL.ink], [la[0], c]], x: LAYS.cmp.A.cx, y: CMP_LAB_Y, size: 72, role: 'label' });
+  if (o.n >= 1) out.push({ p: [['先选 ', COL.ink], [la[1], c]], x: LAYS.cmp.B.cx, y: CMP_LAB_Y, size: 72, role: 'label', delay: o.n === 1 ? 1.6 : undefined });
+  if (w === 'k' && o.n >= 2) {
+    const T = [KRU_A.tree, KRU_B.tree];
+    ['A', 'B'].forEach((k, j) => out.push({ p: [['边权和 ', COL.ink], [String(sumOf(T[j])), c]], x: LAYS.cmp[k].cx, y: CMP_SUM_Y, size: 72, role: 'label', delay: o.n === 2 ? 0.3 + 0.3 * j : undefined }));
+  }
+  return out;
+}
+
+// =====================================================================
+//  第 1 段：树（回顾）
+// =====================================================================
+function drawIntro(o, dt) {
+  // 例图（第 1 步在中间，之后淡出）
+  drawGraph('g', {});
+  const L = LCUR.t; if (L.a <= 0.001) return;
+  const P = (v) => ({ x: L.cx + TREE.pos[v].x * L.s, y: L.cy + TREE.pos[v].y * L.s }), R = 44 * L.s;
+  const eA = (j) => (o.n === 2 ? prog(dt, 1.0 + 0.2 * j, 0.4) : 0);           // 第 3 步：先一个个点亮点，再一条条点亮边
+  const conn = o.n === 5 ? prog(dt, 0.2, 1.2) : o.n > 5 ? 1 : 0;
+  TREE.edges.forEach((e, j) => {
+    line(P(e.a), P(e.b), 8, COL.ink2, L.a);
+    const k = eA(j) * (1 - prog(dt, 1.9, 0.3));
+    if (k > 0) line(P(e.a), P(e.b), 12, PC, L.a * k);
+    if (conn > 0) { const c = clamp01(conn * TREE.edges.length - j); if (c > 0) line(P(e.a), pmix(P(e.a), P(e.b), c), 12, PC, L.a); }
+  });
+  for (let v = 1; v <= TREE.n; v++) {
+    const k = o.n === 2 ? prog(dt, 0.1 + 0.16 * (v - 1), 0.3) * (1 - prog(dt, 1.0, 0.3)) : 0;
+    const lit = conn > 0 ? clamp01(conn * 1.5 - 0.1 * v) : 0;
+    drawVertexAt(0, P(v), R, 0, { fill: mixHex('#FFFFFF', PC, Math.max(k, lit)), stroke: COL.vStroke }, L.a);
+  }
+}
+// =====================================================================
+//  第 2 段：生成树（一棵举例的树 → 边权和 → 最小生成树）
+// =====================================================================
+function drawSpan(o, dt) {
+  // 树边：底下一条普通的灰边，上面盖一条橙色粗线（第 1 步一条条长出来，第 4 步淡掉）；其余边调淡
+  const inT = (id) => EXAMPLE.includes(id), gk = o.n === 0 ? prog(dt, 0.3, 1.2) : o.n === 3 ? 1 - prog(dt, 0.2, 0.8) : 1;
+  drawGraph('g', {
+    edge: (e) => {
+      if (!inT(e.id)) return { alpha: 1 - 0.65 * gk };
+      return o.n === 2 ? { pc: PC, pring: PC, plw: 5 } : {};
+    },
+    mid: (P, R, A) => EXAMPLE.forEach((id, j) => {
+      const e = G.edges[id], k = o.n === 0 ? clamp01(gk * EXAMPLE.length - j) : 1;
+      if (k > 0) line(P(e.a), pmix(P(e.a), P(e.b), k), 12, PC, A * (o.n === 3 ? gk : 1));
+    }),
+  });
+}
+// =====================================================================
+//  第 4 段：Prim
+//  状态：lit 点亮的点、tree 树边、grow 正在长的边、cross 横跨的边（只在"找最近"几步亮出来）、dimK 调暗程度、panel 右边"离点亮部分最近"
+// =====================================================================
+function primState(o, dt, run) {
+  run = run || PRIM_A;
+  const S = { lit: [], litK: {}, tree: [], grow: null, cross: [], dimK: 1, panel: null, panelA: 1, flash: [], ring: [], ringC: PC, tie: [], trap: null, erase: 0, start: false };
+  const r = o.r !== undefined ? run.rounds[o.r] : null;
+  const panelOf = (rr, litExtra) => { const p = {}; for (let v = 1; v <= G.n; v++) p[v] = rr.lit.includes(v) || v === litExtra ? '✓' : rr.dist[v] ? String(rr.dist[v].d) : '∞'; return p; };
+  switch (o.m) {
+    case 'intro': S.dimK = 0; break;
+    case 'start': S.dimK = 0; S.start = true; break;
+    case 'dim': S.dimK = prog(dt, 0.2, 0.9, easeIO); break;
+    case 'light0': S.lit = [run.start]; S.litK[run.start] = prog(dt, 0.2, 0.5); break;
+    case 'ask': case 'tie': case 'trap': {
+      S.lit = r.lit.slice(); S.tree = r.tree.slice(); S.cross = r.cross.slice();
+      S.panel = panelOf(r); S.panelA = o.m === 'ask' && o.r === 0 ? prog(dt, 0.3, 0.5) : 1;
+      if (o.m === 'ask' && o.r > 0) { const pr = panelOf(run.rounds[o.r - 1], run.rounds[o.r - 1].pick); for (let v = 1; v <= G.n; v++) if (pr[v] !== S.panel[v] && S.panel[v] !== '✓') S.flash.push(v); }
+      if (o.m === 'tie') { S.ring = r.ties.slice(); S.tie = r.ties.map((v) => r.dist[v].e); }
+      if (o.m === 'trap') { S.trap = TRAP_E; S.ringC = COL.bad; }
+      break;
+    }
+    case 'light': {
+      S.lit = r.lit.concat([r.pick]); S.litK[r.pick] = prog(dt, 0.8, 0.4);
+      S.tree = r.tree.slice(); S.grow = { id: r.edge, from: r.via, k: prog(dt, 0.1, 0.8, easeIO) };
+      S.panel = panelOf(r, r.pick); S.ring = [r.pick]; S.newLit = r.pick;
+      break;
+    }
+    case 'done': S.lit = run.lit.slice(); S.tree = run.tree.slice(); S.erase = prog(dt, 0.3, 1.0); S.panel = panelOf(run.rounds[run.rounds.length - 1], run.rounds[run.rounds.length - 1].pick); break;
+  }
+  return S;
+}
+function drawPrimGraph(slot, S, c, dt) {
+  const isLit = (v) => S.lit.includes(v);
+  const crossV = new Set(); S.cross.forEach((id) => { crossV.add(G.edges[id].a); crossV.add(G.edges[id].b); });
+  if (S.trap !== null) { crossV.add(G.edges[S.trap].a); crossV.add(G.edges[S.trap].b); }
+  const dimA = 1 - 0.68 * S.dimK;
+  drawGraph(slot, {
+    edge: (e) => {
+      if (S.tree.includes(e.id)) return { color: c, w: 12, pc: c, pring: c, plw: 4 };
+      if (S.grow && S.grow.id === e.id) return { color: c, w: 12, k: S.grow.k, from: S.grow.from, pc: c, pring: c, plw: 4 };
+      if (S.trap === e.id) return { color: COL.bad, w: 8, dash: [18, 14], pc: COL.bad, pring: COL.bad, plw: 4, cross: 1 };
+      if (S.tie.includes(e.id)) return { color: c, w: 10, dash: [20, 14], pc: c, pring: c, plw: 4 };
+      if (S.cross.includes(e.id)) return { color: COL.ink2, w: 7, pc: COL.ink, pring: COL.ink2 };
+      return { alpha: dimA * (1 - S.erase), pa: 1 };
+    },
+    vert: (v) => {
+      if (isLit(v)) { const k = S.litK[v] === undefined ? 1 : S.litK[v]; return { fill: mixHex('#FFFFFF', c, k), stroke: k > 0.5 ? deep(c) : COL.vStroke, text: k > 0.5 ? '#FFFFFF' : COL.ink }; }
+      const st = { alpha: crossV.has(v) ? 1 : dimA };
+      if (S.start && v === PRIM_A.start) Object.assign(st, { ring: COL.green, stroke: COL.green, text: COL.green });
+      if (S.ring.includes(v)) Object.assign(st, { ring: S.ringC, ringDash: [12, 8] });
+      return st;
+    },
+    after: (P, R, A) => {
+      if (S.start) { const p = P(PRIM_A.start); drawParts([['起点', COL.green]], p.x - R - 90, p.y - 6, 64, { weight: 800, halo: 12, role: 'label', alpha: A }); }   // 放在 v1 左边（上面贴着画面顶边）
+      S.ring.forEach((v) => { if (!isLit(v) || S.newLit === v) pulseRing(P(v), R, S.ringC, A); });
+    },
+  });
+}
+// 右边"离点亮部分最近"：每个顶点一格，点亮了是 ✓，没连着点亮部分是 ∞
+// 第二版：去掉了上面"离点亮部分最近"那行小标题（标题"谁最近？"已经说了），格子放大
+const PANEL = { x: 1040, y: 470, w: 128, h: 140, gap: 14 };
+function drawDistPanel(S, dt, c) {
+  if (!S.panel || S.panelA <= 0.001) return;
+  const P = PANEL, A = S.panelA;
+  for (let v = 1; v <= G.n; v++) {
+    const x = P.x + (v - 1) * (P.w + P.gap), val = S.panel[v], lit = val === '✓';
+    const fk = S.flash.includes(v) ? prog(dt, 0.2, 0.5) : 1;
+    vname(v, x + P.w / 2, P.y - 56, 64, COL.ink2, A);
+    ctx.save(); ctx.globalAlpha = A;
+    roundRect(x, P.y, P.w, P.h, 12); ctx.fillStyle = lit ? c : '#FFFFFF'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = lit ? deep(c) : COL.cardLine; ctx.stroke();
+    if (S.flash.includes(v) && fk < 1) { roundRect(x - 5, P.y - 5, P.w + 10, P.h + 10, 15); ctx.lineWidth = 5; ctx.strokeStyle = COL.ink2; ctx.globalAlpha = A * (1 - fk); ctx.stroke(); }
+    ctx.restore();
+    drawParts([[val, lit ? '#FFFFFF' : val === '∞' ? COL.ink3 : COL.ink]], x + P.w / 2, P.y + P.h / 2 + 2, 92, { weight: 800, alpha: A * (S.flash.includes(v) ? 0.3 + 0.7 * fk : 1), role: 'cell' });
+    if (S.ring.includes(v) && !(lit && S.newLit !== v)) {
+      const k = pulseK(); ctx.save(); ctx.globalAlpha = A * (1 - k); roundRect(x - 6 - 10 * k, P.y - 6 - 10 * k, P.w + 12 + 20 * k, P.h + 12 + 20 * k, 14); ctx.lineWidth = 5; ctx.strokeStyle = S.ringC; ctx.stroke(); ctx.restore();
+    }
+  }
+}
+function drawPrim(o, dt) {
+  const S = primState(o, dt);
+  drawPrimGraph('g', S, PC, dt);
+  drawDistPanel(S, dt, PC);
+}
+// =====================================================================
+//  第 5、7 段：两种结果并排（左边小的原图，中间、右边两棵最小生成树；不一样的那条边一圈脉冲）
+// =====================================================================
+function drawTreeSlot(slot, ids, c, grow, hiIds, A0) {
+  drawGraph(slot, {
+    alpha: A0,
+    edge: (e) => {
+      const j = ids.indexOf(e.id);
+      if (j < 0) return { hide: true };
+      const k = grow === undefined ? undefined : clamp01(grow * ids.length - j);
+      if (k !== undefined && k <= 0) return { hide: true };
+      return { color: c, w: 11, k, pc: c, pring: c, plw: hiIds.includes(e.id) ? 5 : 3 };
+    },
+    after: (P, R, A) => hiIds.forEach((id) => { const e = G.edges[id]; pulseRing(pmix(P(e.a), P(e.b), 0.5), slotWF(LCUR[slot].s) * 0.62 - 8, c, A); }),
+  });
+}
+function drawCmp(o, dt) {
+  const isP = o.kind === 'pcmp', c = isP ? PC : KC;
+  const TA = isP ? PRIM_A.tree : KRU_A.tree, TB = isP ? PRIM_B.tree : KRU_B.tree;
+  if (o.solo) {    // 后两步：正中一张原图。"以点为核心"点一个个闪；"以边为核心"边按从小到大一条条闪
+    const core = (isP && o.n === 2) || (!isP && o.n === 3);
+    drawGraph('g', {
+      edge: (e) => { if (!core || isP) return {}; const i = KRU_A.order.indexOf(e.id), k = prog(dt, 0.3 + 0.22 * i, 0.5); const f = k > 0 && k < 1 ? Math.sin(k * Math.PI) : 0; return f > 0 ? { color: mixHex(COL.edge, c, f), w: 7 + 6 * f, pc: c, pring: mixHex(COL.edge, c, f), plw: 3 + 2 * f } : {}; },
+      vert: (v) => { if (!core || !isP) return {}; const k = prog(dt, 0.3 + 0.3 * (v - 1), 0.6); const f = k > 0 && k < 1 ? Math.sin(k * Math.PI) : 0; return f > 0 ? { fill: mixHex('#FFFFFF', c, f), stroke: f > 0.5 ? deep(c) : COL.vStroke, text: f > 0.5 ? '#FFFFFF' : COL.ink } : {}; },
+    });
+    drawTreeSlot('A', TA, c, undefined, [], 1); drawTreeSlot('B', TB, c, undefined, [], 1);    // 从两棵树过渡过来时淡出
+    return;
+  }
+  drawGraph('g', {});
+  const hi = o.n === 1;
+  drawTreeSlot('A', TA, c, undefined, hi ? diffEdges(TA, TB) : [], 1);
+  if (o.n === 0) {          // 右边空着：一个淡淡的问号
+    const L = LCUR.B; drawParts([['?', COL.ink3]], L.cx, L.cy - 20, 200, { weight: 800, alpha: L.a * 0.5, role: 'label' });
+  } else drawTreeSlot('B', TB, c, o.n === 1 ? prog(dt, 0.2, 1.4) : undefined, hi ? diffEdges(TB, TA) : [], 1);
+}
+// =====================================================================
+//  第 6 段：Kruskal（左边原图，右边从 6 个孤立点开始长；下面一排按权排好的边）
+// =====================================================================
+function kruState(o, dt, run) {
+  run = run || KRU_A;
+  const S = { done: {}, cur: [], grow: null, path: null, rej: null, chipsA: 1, chipIn: null, endK: 0, forest: [], fA: 1, ringV: [] };
+  const resolveUpTo = (j) => { for (let i = 0; i < j; i++) { const s = run.steps[i]; S.done[s.e] = s.ok ? 'ok' : 'rej'; } S.forest = run.steps[j] ? run.steps[j].before.slice() : run.tree.slice(); };
+  switch (o.m) {
+    case 'intro': S.chipsA = 0; S.fA = 0; break;
+    case 'unplug': S.chipsA = 0; S.fA = prog(dt, 0.5, 0.6); break;
+    case 'sort': S.chipIn = dt; break;
+    case 'first': case 'rule': case 'ask': { resolveUpTo(o.j); S.cur = [run.steps[o.j].e]; S.ringV = [G.edges[run.steps[o.j].e].a, G.edges[run.steps[o.j].e].b]; break; }
+    case 'tie': { resolveUpTo(o.j); S.cur = run.steps[o.j].tie.slice(); S.ringV = [G.edges[run.steps[o.j].e].a, G.edges[run.steps[o.j].e].b]; S.tieAll = true; break; }
+    case 'ok': { resolveUpTo(o.j); const s = run.steps[o.j]; S.cur = [s.e]; S.grow = { id: s.e, k: prog(dt, 0.1, 0.8, easeIO) }; S.okK = prog(dt, 0.9, 0.4); break; }
+    case 'rej': { resolveUpTo(o.j); const s = run.steps[o.j]; S.cur = [s.e]; S.path = s.path; S.rej = s.e; S.rejK = prog(dt, 0.2, 0.5); S.ringV = [G.edges[s.e].a, G.edges[s.e].b]; break; }
+    case 'done': resolveUpTo(run.steps.length); S.endK = prog(dt, 0.2, 0.8); break;
+  }
+  return S;
+}
+// 右栏两排、每排 5 个（第二版：从画面底下挪到右栏，和 Prim 的格子同一个位置）
+const CHIP = { x: 1040, y: 440, w: 140, h: 128, gap: 18, rowGap: 40, perRow: 5 };
+function chipX(i) { return CHIP.x + (i % CHIP.perRow) * (CHIP.w + CHIP.gap); }
+function chipY(i) { return CHIP.y + Math.floor(i / CHIP.perRow) * (CHIP.h + CHIP.rowGap); }
+function drawChips(S, run, c) {
+  if (S.chipsA <= 0.001) return;
+  const n = run.order.length;
+  run.order.forEach((id, i) => {
+    const x = chipX(i), w = EW(id);
+    let a = S.chipsA, dy = 0;
+    if (S.chipIn !== null) { const k = prog(S.chipIn, 0.2 + 0.12 * i, 0.5, easeOut); a *= k; dy = (1 - k) * 40; }
+    const st = S.done[id] || (S.okK > 0.5 && S.grow && S.grow.id === id ? 'ok' : S.rejK > 0.5 && S.rej === id ? 'rej' : undefined), cur = S.cur.includes(id) && !st, unseen = !st && !S.cur.includes(id) && S.endK > 0;
+    if (unseen) a *= 1 - 0.7 * S.endK;
+    if (a <= 0.001) return;
+    const y = chipY(i) + dy - (cur ? 12 : 0);
+    ctx.save(); ctx.globalAlpha = a; roundRect(x, y, CHIP.w, CHIP.h, 16);
+    ctx.fillStyle = st === 'ok' ? c : st === 'rej' ? '#EEEAE2' : '#FFFFFF'; ctx.fill();
+    ctx.lineWidth = cur ? 7 : 3; ctx.strokeStyle = cur ? c : st === 'ok' ? deep(c) : COL.cardLine; ctx.stroke(); ctx.restore();
+    if (st === 'rej') drawX({ x: x + CHIP.w / 2, y: y + CHIP.h / 2 }, 36, tint(COL.bad, 0.7), a);
+    drawParts([[String(w), st === 'ok' ? '#FFFFFF' : st === 'rej' ? COL.ink2 : COL.ink]], x + CHIP.w / 2, y + CHIP.h / 2 + 2, 88, { weight: 800, alpha: a, role: 'cell' });
+  });
+}
+function drawKru(o, dt) {
+  const S = kruState(o, dt), c = KC, run = KRU_A;
+  // 第二版：只有一张大图。第 1 步是原图；"先把边抽掉"时边全部淡出，只剩 6 个点；之后在同一张图上长出生成树。
+  // 正在看的边：蓝色虚线 + 蓝色边权；加进去：长成蓝色实线；不加：红虚线 + 叉，已经连通的那条路描红。
+  const unplug = o.m === 'intro' ? 0 : o.m === 'unplug' ? prog(dt, 0.4, 1.0, easeIO) : 1;
+  drawGraph('g', {
+    edge: (e) => {
+      const cur = S.cur.includes(e.id);
+      if (S.forest.includes(e.id)) { const onP = S.path && S.path.some((v, i) => i && EI(S.path[i - 1], v) === e.id), cc = onP ? mixHex(c, COL.bad, S.rejK) : c; return { color: cc, w: onP ? 15 : 12, pc: cc, pring: cc, plw: 4 }; }
+      if (S.grow && S.grow.id === e.id) return { color: c, w: 12, k: S.grow.k, pc: c, pring: c, plw: 4 };
+      if (cur && o.m === 'rej') return { color: mixHex(c, COL.bad, S.rejK), w: 9, dash: [20, 14], pc: COL.bad, pring: COL.bad, plw: 4, cross: S.rejK };
+      if (cur) return { color: c, w: 9, dash: [20, 14], pc: c, pring: c, plw: 4 };
+      if (unplug < 1) return { alpha: 1 - unplug };
+      return { hide: true };
+    },
+    vert: (v) => (S.ringV.includes(v) ? { ring: S.path ? COL.bad : c } : {}),
+  });
+  drawChips(S, run, c);
+}
+// =====================================================================
+//  第 8 段：小结
+// =====================================================================
+function drawSummary(o, dt) {
+  const rows = SUMMARY.filter((r) => r.step <= o.n), twoCol = rows.filter((r) => !r.s).length;
+  const yEnd = SUMY0 + (twoCol - 1) * SUMDY + 70;
+  ctx.save(); ctx.lineWidth = 4; ctx.strokeStyle = COL.cardLine; ctx.beginPath(); ctx.moveTo(960, SUMHY - 70); ctx.lineTo(960, yEnd); ctx.moveTo(120, SUMHY + 80); ctx.lineTo(1800, SUMHY + 80); ctx.stroke(); ctx.restore();
+  rows.forEach((r, j) => { if (!r.s) return; const a = r.step === o.n ? prog(dt, 0.15, 0.5) : 1; ctx.save(); ctx.globalAlpha = a; roundRect(120, SUMY0 + j * SUMDY + SUMSDY - 72, 1680, 144, 72); ctx.fillStyle = '#F1ECE2'; ctx.fill(); ctx.restore(); });
+}
+
+// =====================================================================
+//  第 3 段：城市修路。3D：城市 = 圆台上的几栋楼，规划的路 = 虚线，修好的路 = 橙色实路；路的成本、城市名字都画在平面层。
+//  世界坐标：x → 画面右，z → 画面下；正俯视（TOP）时 1 单位 = 100 像素，和第 2、4 段的平面图完全重合（最后一步压平后无缝接上）。
+// =====================================================================
+const BY = 0.06;
+const WP = (v) => { const L = LAYS.left.g; return { x: (L.cx + G.pos[v].x * L.s) / 100, z: (L.cy + G.pos[v].y * L.s) / 100 }; };
+const BLD = [
+  { x: -0.2, z: -0.14, w: 0.26, d: 0.26, h: 0.95, c: '#F3EEE5' },
+  { x: 0.13, z: -0.22, w: 0.3, d: 0.28, h: 1.35, c: '#E4DACB' },
+  { x: 0.24, z: 0.12, w: 0.22, d: 0.24, h: 0.72, c: '#F3EEE5' },
+  { x: -0.12, z: 0.17, w: 0.3, d: 0.22, h: 0.55, c: '#D9CDB8' },
+];
+const BLD_H = [0.72, 0.6, 0.62, 0.66, 0.76, 0.62];
+// 城市名字放在没有路的一侧（v1、v2 左边，v4 右边，v3 正下方两条路中间，v5 左边，v6 右边），不压在路上
+const NAME_OFF = { 1: [-1.05, -0.42], 2: [-1.12, 0.14], 3: [0, 0.98], 4: [1.12, 0.14], 5: [-1.08, 0.14], 6: [1.08, 0.14] };
+const NAME_OFF2D = { 2: [-0.1, -1.0], 4: [0.1, -1.0] };   // 2D 俯视时 v2、v4 离画面左边 / 右栏太近，名字放到城市上方
+function cityState(n, dt) {
+  const s = { bld: {}, plan: {}, pave: {}, flatCam: 0, over: 0, pulse: 0 };
+  for (let v = 1; v <= G.n; v++) s.bld[v] = n === 0 ? prog(dt, 0.2 + 0.2 * (v - 1), 0.7, easeBack) : n === 5 ? 1 - prog(dt, 0, 0.9, easeIO) : 1;
+  G.edges.forEach((e, i) => { s.plan[e.id] = n === 0 ? 0 : n === 1 ? prog(dt, 0.2 + 0.12 * i, 0.5) : 1; });
+  EXAMPLE.forEach((id, j) => { s.pave[id] = n === 4 ? { k: prog(dt, 0.4 + 0.5 * j, 0.6, easeIO), a: 1 } : n === 5 ? { k: 1, a: 1 - prog(dt, 0, 0.6) } : { k: 0, a: 0 }; });
+  if (n === 5) { s.flatCam = prog(dt, 0.2, 1.5, easeIO); s.over = prog(dt, 1.7, 0.7); }
+  if (n === 2) s.pulse = 1;
+  return s;
+}
+function roadEnds(e) { const A = WP(e.a), B = WP(e.b), d = Math.hypot(B.x - A.x, B.z - A.z), u = { x: (B.x - A.x) / d, z: (B.z - A.z) / d }, r = 0.68; return { A: { x: A.x + u.x * r, z: A.z + u.z * r }, B: { x: B.x - u.x * r, z: B.z - u.z * r }, L: d - 2 * r, u }; }
+// 2D 画法：俯视的城市（圆台 + 几栋楼的顶），虚线 = 规划的路，橙色 = 修好的路
+function drawCity2D(o, dt) {
+  const cs = cityState(o.n, dt), P = SP('g'), s = LCUR.g.s;
+  const xs = [], ys = []; for (let v = 1; v <= G.n; v++) { xs.push(P(v).x); ys.push(P(v).y); }
+  const fade = 1 - cs.over;
+  { const x0 = Math.max(12, Math.min(...xs) - 90), y0 = Math.max(12, Math.min(...ys) - 90), x1 = Math.min(1020, Math.max(...xs) + 90), y1 = Math.min(1068, Math.max(...ys) + 90);   // 底板不出画面、不伸进右栏
+    ctx.save(); ctx.globalAlpha = fade; roundRect(x0, y0, x1 - x0, y1 - y0, 46); ctx.fillStyle = COL.slab; ctx.fill(); ctx.restore(); }
+  G.edges.forEach((e) => {
+    const re = roadEnds(e), a = { x: re.A.x * 100, y: re.A.z * 100 }, b = { x: re.B.x * 100, y: re.B.z * 100 };
+    line(a, b, 9, COL.road, fade * cs.plan[e.id], [16, 13]);
+    const pv = cs.pave[e.id]; if (pv && pv.k > 0) line(a, pmix(a, b, pv.k), 16, PC, fade * pv.a);
+  });
+  for (let v = 1; v <= G.n; v++) {
+    const p = P(v), k = cs.bld[v];
+    ctx.save(); ctx.globalAlpha = fade; ctx.beginPath(); ctx.arc(p.x, p.y, 64, 0, Math.PI * 2); ctx.fillStyle = COL.pad; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#D3C8B4'; ctx.stroke();
+    if (k > 0.01) BLD.forEach((b) => { const w = b.w * 100 * k, d = b.d * 100 * k; ctx.fillStyle = deep(b.c, 0.06); ctx.fillRect(p.x + b.x * 100 - w / 2, p.y + b.z * 100 - d / 2, w, d); ctx.lineWidth = 2; ctx.strokeStyle = deep(b.c, 0.25); ctx.strokeRect(p.x + b.x * 100 - w / 2, p.y + b.z * 100 - d / 2, w, d); });
+    ctx.restore();
+  }
+  cityHud(cs, (x, y, z) => ({ x: x * 100, y: z * 100 }), o, dt);
+  if (cs.over > 0) drawGraph('g', { alpha: cs.over });
+}
+// 平面层（3D / 2D 共用）：城市名字、路的成本
+function cityHud(cs, proj, o, dt) {
+  const fade = 1 - cs.over;
+  if (fade > 0.001) {
+    G.edges.forEach((e) => {
+      const a = cs.plan[e.id]; if (a <= 0.001) return;
+      const A = WP(e.a), B = WP(e.b), p = proj((A.x + B.x) / 2, BY, (A.z + B.z) / 2), pv = cs.pave[e.id], on = pv && pv.k > 0.5 && pv.a > 0.5;
+      drawPill(p, e.w, 64, on ? PC : COL.ink, a * fade, { ring: on ? PC : '#B9AF9E', lw: on ? 5 : 3, fill: COL.bg });
+    });
+    for (let v = 1; v <= G.n; v++) { const off = (!W3.on && NAME_OFF2D[v]) || NAME_OFF[v], q = WP(v), p = proj(q.x + off[0], BY, q.z + off[1]); drawParts([[vn(v), COL.ink]], p.x, p.y, 64, { weight: 800, halo: 14, alpha: fade * clamp01(cs.bld[v] * 2 + (o.n === 5 ? 1 : 0)), role: 'vname' }); }
+  }
+  if (cs.pulse) { for (let v = 1; v <= G.n; v++) { const q = WP(v), p = proj(q.x, BY, q.z); const k = ((now() - PH.t0 + v * 0.23) % 1.6) / 1.6; ctx.save(); ctx.globalAlpha = (1 - k) * 0.8; ctx.beginPath(); ctx.ellipse(p.x, p.y, 70 + 40 * k, (70 + 40 * k) * (W3.on ? 0.68 : 1), 0, 0, Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = PC; ctx.stroke(); ctx.restore(); } }
+}
+
+// =====================================================================
+//  3D 模块（three.js 内联），只用在第 3 段；失败就退回 2D。
+// =====================================================================
+const W3 = { ok: false, on: false, reason: '', fpsChecked: false, frames: [] };
+function init3D() {
+  if (QS.get('mode') === '2d') { W3.reason = '网址里带了 ?mode=2d，强制 2D'; return; }
+  if (typeof THREE === 'undefined') { W3.reason = '没有 three.js'; return; }
+  try {
+    const r = new THREE.WebGLRenderer({ canvas: glc, antialias: true, preserveDrawingBuffer: REC, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: QS.get('mode') !== '3d' });
+    r.setClearColor(COL.bg, 1);
+    W3.r = r; W3.scene = new THREE.Scene();
+    W3.cam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 200);
+    W3.scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cfbf, 2.3));
+    const sun = new THREE.DirectionalLight(0xfff6ea, 1.3); sun.position.set(-4, 10, 7); W3.scene.add(sun);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), basicM(COL.bg)); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; W3.scene.add(floor);
+    buildCity();
+    W3.ok = true; W3.on = true; W3.reason = '';
+    glc.addEventListener('webglcontextlost', (e) => { e.preventDefault(); W3.ok = false; W3.on = false; W3.reason = 'WebGL 上下文丢失'; showToast('3D 出错，已换成 2D 画面'); });
+  } catch (e) { W3.ok = false; W3.on = false; W3.reason = 'WebGL 不可用（' + (e && e.message ? e.message.slice(0, 60) : e) + '）'; }
+}
+const basicM = (c, extra) => new THREE.MeshBasicMaterial(Object.assign({ color: c }, extra || {}));
+const lambM = (c, extra) => new THREE.MeshLambertMaterial(Object.assign({ color: c }, extra || {}));
+function placeStrip(mesh, A, B, k, y, w, h) {   // 地上的一条带子：从 A 往 B 铺到 k（0..1）
+  const L = Math.hypot(B.x - A.x, B.z - A.z) * Math.max(k, 0.001);
+  mesh.position.set(A.x + (B.x - A.x) * k / 2, y, A.z + (B.z - A.z) * k / 2);
+  mesh.scale.set(L, h, w); mesh.rotation.y = -Math.atan2(B.z - A.z, B.x - A.x);
+}
+function roundedShape(x0, z0, x1, z1, r) {
+  const s = new THREE.Shape();
+  s.moveTo(x0 + r, z0); s.lineTo(x1 - r, z0); s.quadraticCurveTo(x1, z0, x1, z0 + r); s.lineTo(x1, z1 - r); s.quadraticCurveTo(x1, z1, x1 - r, z1);
+  s.lineTo(x0 + r, z1); s.quadraticCurveTo(x0, z1, x0, z1 - r); s.lineTo(x0, z0 + r); s.quadraticCurveTo(x0, z0, x0 + r, z0);
+  return s;
+}
+function buildCity() {
+  const g = new THREE.Group(); W3.city = g; W3.scene.add(g);
+  const xs = [], zs = []; for (let v = 1; v <= G.n; v++) { xs.push(WP(v).x); zs.push(WP(v).z); }
+  const geo = new THREE.ExtrudeGeometry(roundedShape(Math.min(...xs) - 1.1, Math.min(...zs) - 1.1, Math.max(...xs) + 1.1, Math.max(...zs) + 1.1, 0.46), { depth: BY, bevelEnabled: false, curveSegments: 10 });
+  geo.rotateX(Math.PI / 2); geo.translate(0, BY, 0);
+  W3.slabM = lambM(COL.slab, { transparent: true }); g.add(new THREE.Mesh(geo, W3.slabM));
+  const box = new THREE.BoxGeometry(1, 1, 1), bgeo = new THREE.BoxGeometry(1, 1, 1); bgeo.translate(0, 0.5, 0);
+  const padG = new THREE.CylinderGeometry(0.64, 0.64, 0.06, 40); padG.translate(0, 0.03, 0);
+  W3.blds = {}; W3.pads = {};
+  for (let v = 1; v <= G.n; v++) {
+    const p = WP(v), cg = new THREE.Group(); cg.position.set(p.x, BY, p.z); g.add(cg);
+    const pad = new THREE.Mesh(padG, lambM(COL.pad, { transparent: true })); cg.add(pad); W3.pads[v] = pad;
+    const bs = new THREE.Group(); cg.add(bs); W3.blds[v] = bs;
+    BLD.forEach((b, j) => {
+      const m = new THREE.Mesh(bgeo, lambM(b.c)); m.position.set(b.x, 0.06, b.z); m.scale.set(b.w, b.h * BLD_H[v - 1] * (j === 1 ? 1 : 0.9 + 0.1 * ((v + j) % 3)), b.d); bs.add(m);
+      const roof = new THREE.Mesh(bgeo, lambM(deep(b.c, 0.18))); roof.position.set(b.x, 0.06 + m.scale.y, b.z); roof.scale.set(b.w * 1.04, 0.035, b.d * 1.04); bs.add(roof);
+    });
+  }
+  W3.plan = {}; W3.pave = {};
+  G.edges.forEach((e) => {
+    const re = roadEnds(e), n = Math.max(2, Math.floor(re.L / 0.3)), gd = new THREE.Group(); g.add(gd);
+    const m = lambM(COL.road, { transparent: true });
+    for (let i = 0; i < n; i++) { const k0 = (i + 0.2) / n, k1 = (i + 0.75) / n, a = { x: lerp(re.A.x, re.B.x, k0), z: lerp(re.A.z, re.B.z, k0) }, b = { x: lerp(re.A.x, re.B.x, k1), z: lerp(re.A.z, re.B.z, k1) }; const d = new THREE.Mesh(box, m); placeStrip(d, a, b, 1, BY + 0.012, 0.11, 0.02); gd.add(d); }
+    W3.plan[e.id] = { g: gd, m };
+    const pv = new THREE.Mesh(box, lambM(PC, { transparent: true })); pv.visible = false; g.add(pv); W3.pave[e.id] = { mesh: pv, re };
+  });
+}
+function updateCity3D(cs) {
+  for (let v = 1; v <= G.n; v++) { const k = Math.max(0.001, cs.bld[v]); W3.blds[v].scale.set(1, k, 1); W3.blds[v].visible = cs.bld[v] > 0.002; }
+  G.edges.forEach((e) => {
+    const P = W3.plan[e.id], a = cs.plan[e.id]; P.g.visible = a > 0.01; P.m.opacity = a;
+    const V = W3.pave[e.id], pv = cs.pave[e.id];
+    V.mesh.visible = !!pv && pv.k > 0.01 && pv.a > 0.01;
+    if (V.mesh.visible) { placeStrip(V.mesh, V.re.A, V.re.B, pv.k, BY + 0.03, 0.22, 0.05); V.mesh.material.opacity = pv.a; }
+  });
+}
+// ---------------- 镜头 ----------------
+const TOP = { p: [9.6, 5.4 / Math.tan(20 * Math.PI / 180), 5.4], t: [9.6, 0, 5.4], up: [0, 0, -1], off: [0, 0] };   // 正俯视：地面上 1 单位 = 屏幕 100 像素
+const camAt = (t, dist, elev, off) => ({ p: [t[0], t[1] + dist * Math.sin(elev), t[2] + dist * Math.cos(elev)], t, up: [0, 1, 0], off });
+const CITYCAM = camAt([5.1, 0, 6.0], 14.0, 54 * Math.PI / 180, [230, 20]);
+const CAMB = { from: null, t0: 0, cur: null };
+function camPose(o, dt) {
+  if (o.kind === 'city') {
+    if (o.n === 0) { const k = 1 - prog(dt, 0, 2.0, easeIO); return mixPose(CITYCAM, camAt([5.1, 0, 6.0], 16.0, 66 * Math.PI / 180, [230, 20]), k); }
+    if (o.n === 5) return mixPose(CITYCAM, TOP, cityState(5, dt).flatCam);
+  }
+  return CITYCAM;
+}
+function mixPose(A, B, k) { const m = (a, b) => a.map((x, i) => lerp(x, b[i], k)); return { p: m(A.p, B.p), t: m(A.t, B.t), up: m(A.up, B.up), off: m(A.off || [0, 0], B.off || [0, 0]) }; }
+function camStepChange(instant) { CAMB.from = instant || !CAMB.cur ? null : CAMB.cur; CAMB.t0 = now(); }
+function camFinish() { CAMB.from = null; }
+function applyCam(pose) {
+  const c = W3.cam; c.position.set(...pose.p); c.up.copy(new THREE.Vector3(...pose.up).normalize()); c.lookAt(...pose.t);
+  const off = pose.off || [0, 0];
+  if (Math.abs(off[0]) + Math.abs(off[1]) > 0.01) c.setViewOffset(1920, 1080, off[0], off[1], 1920, 1080); else c.clearViewOffset();
+  c.updateMatrixWorld();
+}
+function proj3(x, y, z) { const v = new THREE.Vector3(x, y, z).project(W3.cam); return { x: (v.x + 1) / 2 * 1920, y: (1 - v.y) / 2 * 1080 }; }
+const use3D = (o) => W3.on && !!o.d3;
+function render3D(o, dt) {
+  let pose = camPose(o, dt);
+  if (CAMB.from) { const k = prog(now() - CAMB.t0, 0, 1.0, easeIO); if (k >= 1) CAMB.from = null; else pose = mixPose(CAMB.from, pose, k); }
+  CAMB.cur = pose; applyCam(pose);
+  const cs = cityState(o.n, dt); updateCity3D(cs);
+  W3.r.render(W3.scene, W3.cam);
+  if (!REC) fpsWatch();
+  return cs;
+}
+function fpsWatch() {      // 显卡太慢（3D 画面低于约 20 帧）就自动换成 2D，只检查一次
+  if (W3.fpsChecked || document.visibilityState !== 'visible') return;
+  const t = performance.now();
+  if (W3.frames.length && t - W3.frames[W3.frames.length - 1] > 500) W3.frames = [];
+  W3.frames.push(t);
+  if (W3.frames.length >= 45) {
+    const d = []; for (let i = 1; i < W3.frames.length; i++) d.push(W3.frames[i] - W3.frames[i - 1]);
+    d.sort((a, b) => a - b); const med = d[d.length >> 1];
+    W3.fpsChecked = true;
+    if (med > 50) { W3.on = false; W3.reason = `3D 太卡（约 ${Math.round(1000 / med)} 帧/秒）`; showToast('画面有点卡，已换成 2D（按 D 可以切回 3D）'); }
+  }
+}
+
+// ---------------- 小提示 / 进度小字 ----------------
+function drawToast(t) {
+  if (!toast) return; const a = 1 - prog(t, toast.t0 + 1.8, 0.4); if (a <= 0) { toast = null; return; }
+  ctx.save(); ctx.globalAlpha = a; ctx.font = fontOf(60, 700); const w = ctx.measureText(toast.text).width + 80;
+  roundRect(960 - w / 2, 930, w, 100, 50); ctx.fillStyle = 'rgba(31,36,48,0.86)'; ctx.fill(); ctx.restore();
+  drawParts([[toast.text, '#FFFFFF']], 960, 981, 60, { alpha: a, weight: 700, role: 'toast' });
+}
+function drawIndicator() {         // 很小、很淡的"第几段 · 第几步"（右下角）
+  const o = stepNow(), k = PH.i - SEC_FIRST[o.sec] + 1, n = lastOfSec(o.sec) - SEC_FIRST[o.sec] + 1;
+  drawParts([[`${o.sec} · ${k}/${n}`, 'rgba(149,154,166,0.55)']], 1900, 1062, 20, { align: 'right', weight: 600, role: 'progress' });
+}
+
+// =====================================================================
+//  每帧
+// =====================================================================
+function render() {
+  const t = now(), o = stepNow(), dt = t - PH.t0;
+  LCUR = curLay();
+  const d3 = use3D(o);
+  glc.style.visibility = d3 ? 'visible' : 'hidden';
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = COL.letterbox; ctx.fillRect(0, 0, cv.width, cv.height);
+  baseTransform();
+  let cs = null;
+  if (d3) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(Math.round(VIEW.ox * VIEW.dpr), Math.round(VIEW.oy * VIEW.dpr), Math.round(1920 * VIEW.s * VIEW.dpr), Math.round(1080 * VIEW.s * VIEW.dpr)); ctx.restore(); cs = render3D(o, dt); }
+  else ctx.drawImage(BGIMG, 0, 0, 1920, 1080);
+  switch (o.kind) {
+    case 'intro': drawIntro(o, dt); break;
+    case 'span': drawSpan(o, dt); break;
+    case 'city':
+      if (d3) {
+        cityHud(cs, proj3, o, dt);
+        if (cs.over > 0) { ctx.save(); ctx.globalAlpha = cs.over; ctx.drawImage(BGIMG, 0, 0, 1920, 1080); ctx.restore(); drawGraph('g', { alpha: cs.over }); }
+      } else drawCity2D(o, dt);
+      break;
+    case 'prim': drawPrim(o, dt); break;
+    case 'pcmp': case 'kcmp': drawCmp(o, dt); break;
+    case 'kru': drawKru(o, dt); break;
+    case 'end': drawSummary(o, dt); break;
+  }
+  drawItems(content(o), dt);
+  drawToast(t); drawIndicator();
+}
+function loop() { if (!REC) render(); requestAnimationFrame(loop); }
+
+// ---------------- 输入 ----------------
+function toggle3D() {
+  if (!W3.ok) { showToast('这台电脑用不了 3D，一直是 2D 画面'); return; }
+  W3.on = !W3.on; W3.fpsChecked = true; showToast(W3.on ? '已切换为 3D 画面' : '已切换为 2D 画面');
+  PH.layFrom = null; CAMB.from = null;
+}
+window.addEventListener('keydown', (e) => {
+  const k = e.key;
+  if (k === ' ' || k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); next(); }
+  else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); prev(); }
+  else if (k === 'Enter') { e.preventDefault(); enter(); }
+  else if (k === 'r' || k === 'R') restart();
+  else if (k === 'd' || k === 'D') toggle3D();
+  else if (k === 'f' || k === 'F') { if (!document.fullscreenElement) { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } else document.exitFullscreen(); }
+  else if (/^[1-8]$/.test(k)) jumpSec(Number(k));
+});
+cv.addEventListener('click', () => { cv.focus(); next(); });
+cv.addEventListener('contextmenu', (e) => { e.preventDefault(); prev(); });
+
+// =====================================================================
+//  给测试 / 录屏用的接口
+// =====================================================================
+const en = (id) => `${ename(id)}:${EW(id)}`;
+const enl = (ids) => ids.map(en).sort();
+function stepDump() {
+  const o = stepNow();
+  const d = { idx: PH.i, sec: o.sec, kind: o.kind, n: o.n, m: o.m || null, texts: content(o).map((it) => partsText(it.p)), roles: content(o).map((it) => it.role) };
+  if (o.kind === 'span') d.tree = o.n <= 2 ? enl(EXAMPLE) : [];
+  if (o.kind === 'city') { const cs = cityState(o.n, 1e6); d.cities = Object.keys(cs.bld).filter((v) => cs.bld[v] > 0.5).length; d.planned = G.edges.filter((e) => cs.plan[e.id] > 0.5).length; d.paved = enl(EXAMPLE.filter((id) => cs.pave[id].k > 0.5 && cs.pave[id].a > 0.5)); d.flat = cs.over > 0.99; }
+  if (o.kind === 'prim') {
+    const S = primState(o, 1e6);
+    d.lit = S.lit.slice().sort().map(vn); d.tree = enl(S.tree.concat(S.grow ? [S.grow.id] : [])); d.dim = S.dimK > 0.5;
+    d.cross = enl(S.cross); d.panel = S.panel ? Object.values(S.panel) : null; d.ring = S.ring.map(vn); d.trap = S.trap === null ? null : en(S.trap); d.tie = enl(S.tie);
+    d.erased = S.erase > 0.99; d.flash = S.flash.map(vn);
+  }
+  if (o.kind === 'pcmp' || o.kind === 'kcmp') {
+    const isP = o.kind === 'pcmp', TA = isP ? PRIM_A.tree : KRU_A.tree, TB = isP ? PRIM_B.tree : KRU_B.tree;
+    d.A = enl(TA); d.B = o.n >= 1 ? enl(TB) : null; d.diff = o.n === 1 ? enl(diffEdges(TA, TB).concat(diffEdges(TB, TA))) : [];
+  }
+  if (o.kind === 'kru') {
+    const S = kruState(o, 1e6);
+    d.forest = enl(S.forest.concat(S.grow ? [S.grow.id] : [])); d.cur = enl(S.cur);
+    d.chips = S.chipsA > 0.5 ? KRU_A.order.map((id) => `${EW(id)}${S.done[id] === 'ok' ? '✓' : S.done[id] === 'rej' ? '✗' : S.cur.includes(id) ? '*' : S.endK > 0.5 ? '-' : ''}`) : null;
+    d.path = S.path ? S.path.map(vn) : null; d.fShown = S.fA > 0.5;
+  }
+  if (o.kind === 'end') d.rows = SUMMARY.filter((r) => r.step <= o.n).map((r) => (r.s ? [partsText(r.s)] : [partsText(r.l), partsText(r.r)]));
+  return d;
+}
+function exportCheck() {
+  const pr = (run) => ({ start: run.start, sum: run.sum, tree: enl(run.tree), rounds: run.rounds.map((r) => ({ lit: r.lit.map(vn), dist: Object.fromEntries(Object.entries(r.dist).map(([v, x]) => [vn(+v), x ? x.d : null])), min: r.min, ties: r.ties.map(vn), pick: vn(r.pick), edge: en(r.edge), cross: enl(r.cross) })) });
+  const kr = (run) => ({ sum: run.sum, tree: enl(run.tree), order: run.order.map(en), steps: run.steps.map((s) => ({ e: en(s.e), ok: s.ok, path: s.path ? s.path.map(vn) : null, tie: s.tie ? enl(s.tie) : null })) });
+  return {
+    G: { n: G.n, edges: G.edges.map((e) => [e.a, e.b, e.w]) }, example: enl(EXAMPLE), exampleSum: sumOf(EXAMPLE),
+    primA: pr(PRIM_A), primB: pr(PRIM_B), kruA: kr(KRU_A), kruB: kr(KRU_B), trap: { round: TRAP_R, edge: en(TRAP_E) },
+    steps: STEPS.length, secFirst: SEC_FIRST, plan: STEPS.map((o) => [o.sec, o.kind, o.n, o.m || '', !!o.d3]),
+  };
+}
+window.__demo = {
+  setTime(t) { manualT = t; render(); },
+  render,
+  state() { const o = stepNow(); return { idx: PH.i, total: STEPS.length, sec: o.sec, kind: o.kind, n: o.n, m: o.m || null, dur: stepDur(o), mode: W3.on ? '3d' : '2d', can3d: W3.ok, reason: W3.reason, d3: use3D(o) }; },
+  next, prev, enter, restart, jumpSec, toggle3D, goStep(i) { goStep(i, true); },
+  clientOfStage(x, y) { return { x: VIEW.ox + x * VIEW.s, y: VIEW.oy + y * VIEW.s }; },
+  vertexStage(v) { const p = SP('g')(v); return { x: p.x, y: p.y }; },
+  stepDump, exportCheck,
+  fontDump() { FLOG.list = []; FLOG.on = true; try { render(); } finally { FLOG.on = false; } return FLOG.list; },
+  finishAnim() { PH.t0 = now() - 100; PH.layFrom = null; CAMB.from = null; },
+  isFullscreen() { return !!document.fullscreenElement; },
+};
+
+makeBg(); init3D(); resize();
+window.addEventListener('resize', resize);
+LCUR = curLay();
+window.__demoReady = true;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
