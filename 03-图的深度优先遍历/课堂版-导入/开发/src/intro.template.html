@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>图的遍历 · 课堂导入</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #E9E4DA; overflow: hidden; }
+  canvas { position: absolute; left: 0; top: 0; display: block; outline: none; }
+  #gl { pointer-events: none; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="cv" tabindex="0"></canvas>
+<script>/*THREE*/</script>
+<script>const DATA = /*DATA*/null;</script>
+<script>
+'use strict';
+/* =====================================================================
+   图的遍历 · 课堂导入（单文件、离线、不配音，老师自己讲；放在 DFS / BFS 正课之前，约 2～3 分钟）
+   刘老师的设计：一条消息如何传遍整个班级？→ 方式一（一层层扩散）、方式二（一路传到底再回头）→ 区别？只通知一次、不遗漏？
+   → 同学 = 顶点、朋友关系 = 边 → 图的遍历：深度优先、广度优先。
+   配色、字体、字号、按键、版式、3D 质感、右下角进度小字都照 DFS / BFS 课堂版第三版（同一套代码拷过来改的）。
+   按 1920×1080 设计，按窗口大小等比缩放。全部手动，一按一步。五段：
+   1 情境（5 步）  2 方式一（3 步）  3 方式二（6 步）  4 提问（3 步）  5 引出本课（4 步）
+   没有 WebGL / 显卡太慢 / 网址带 ?mode=2d 时自动用 2D 画法，内容和步数完全一样。
+   ===================================================================== */
+
+// ---------------- 配色与字体（"图论·暖白"，和正课一致） ----------------
+const COL = {
+  bg: '#FAF7F0', dot: 'rgba(70, 60, 40, 0.085)', ink: '#1F2430', ink2: '#555B6B', ink3: '#959AA6',
+  edge: '#CFC8BA', vStroke: '#2A2F3B', card: '#FFFFFF', cardLine: '#E5DED0', line: '#E5DED0',
+  bad: '#E03131', badDeep: '#B02525',
+  orange: '#E8590C', blue: '#1C7ED6', green: '#2B8A3E', purple: '#9C36B5',
+  letterbox: '#E9E4DA', slab: '#EFE6D5', slabSide: '#E1D5BF',
+};
+const C1 = COL.blue, C2 = COL.orange;      // 方式一（广度）蓝，方式二（深度）橙（和 DFS 课堂版的橙色一致）
+const FONT_SANS = '"Microsoft YaHei", "微软雅黑", "PingFang SC", sans-serif';
+const FONT_MONO = 'Consolas, "Microsoft YaHei", monospace';
+const FONT_V = 'Cambria, "Times New Roman", serif';              // 斜体 v
+
+const QS = new URLSearchParams(location.search);
+const REC = QS.has('record');      // 录屏 / 截图模式：手动时钟
+
+// ---------------- 小工具 ----------------
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const easeIn = (t) => t * t;
+const easeBack = (t) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const prog = (t, start, dur, ease) => { const x = clamp01((t - start) / dur); return ease ? ease(x) : x; };
+const hex2rgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const mixHex = (a, b, t) => { const x = hex2rgb(a), y = hex2rgb(b); const c = (i) => Math.round(lerp(x[i], y[i], clamp01(t))).toString(16).padStart(2, '0'); return '#' + c(0) + c(1) + c(2); };
+const tint = (c, k) => mixHex('#FFFFFF', c, k === undefined ? 0.18 : k);
+const deep = (c, k) => mixHex(c, '#000000', k === undefined ? 0.22 : k);
+
+let manualT = 0;
+const now = () => (REC ? manualT : performance.now() / 1000);
+
+// ---------------- 画布与缩放 ----------------
+const cv = document.getElementById('cv');
+const glc = document.getElementById('gl');
+const ctx = cv.getContext('2d');
+let VIEW = { s: 1, ox: 0, oy: 0, dpr: 1 };
+let BGIMG = null;
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const s = Math.min(w / 1920, h / 1080);
+  VIEW = { s, ox: (w - 1920 * s) / 2, oy: (h - 1080 * s) / 2, dpr };
+  glc.style.left = VIEW.ox + 'px'; glc.style.top = VIEW.oy + 'px'; glc.style.width = 1920 * s + 'px'; glc.style.height = 1080 * s + 'px';
+  if (W3 && W3.ok) W3.r.setSize(Math.round(1920 * s * Math.min(dpr, 1.5)), Math.round(1080 * s * Math.min(dpr, 1.5)), false);
+}
+const baseTransform = () => ctx.setTransform(VIEW.dpr * VIEW.s, 0, 0, VIEW.dpr * VIEW.s, VIEW.dpr * VIEW.ox, VIEW.dpr * VIEW.oy);
+function makeBg() {        // 暖白底 + 淡点阵（画一次，之后整张贴）
+  const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const g = c.getContext('2d');
+  g.fillStyle = COL.bg; g.fillRect(0, 0, 1920, 1080); g.fillStyle = COL.dot;
+  for (let y = 18; y < 1080; y += 36) for (let x = 18; x < 1920; x += 36) { g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill(); }
+  BGIMG = c;
+}
+
+// =====================================================================
+//  数据（build.py 从 data/graph.json 内联）：9 位同学、11 条朋友关系。编号 v1…v9 = 学号，好友按学号从小到大挑
+// =====================================================================
+const PEOPLE = DATA.people, N = PEOPLE.length, START = DATA.start;
+const NAME = {}, BASE = {};
+PEOPLE.forEach((p) => { NAME[p.v] = p.name; BASE[p.v] = { x: p.pos[0], y: p.pos[1] }; });
+const EDGES = DATA.edges.map((e) => [e[0], e[1]]);
+const ADJ = {}; for (let v = 1; v <= N; v++) ADJ[v] = [];
+EDGES.forEach(([a, b]) => { ADJ[a].push(b); ADJ[b].push(a); });
+for (let v = 1; v <= N; v++) ADJ[v].sort((x, y) => x - y);
+const edgeIdx = (a, b) => EDGES.findIndex(([x, y]) => (x === a && y === b) || (x === b && y === a));
+const nm = (v) => NAME[v];
+const vn = (v) => 'v' + v;
+
+// 方式一：一层层（队列，好友按学号从小到大）
+function bfsRun() {
+  const layer = { [START]: 0 }, parent = { [START]: null }, order = [START], q = [START];
+  while (q.length) { const u = q.shift(); for (const w of ADJ[u]) if (!(w in layer)) { layer[w] = layer[u] + 1; parent[w] = u; order.push(w); q.push(w); } }
+  const maxL = Math.max(...Object.values(layer)), layers = [];
+  for (let L = 0; L <= maxL; L++) layers.push(order.filter((v) => layer[v] === L));
+  return { order, layer, parent, layers, maxL };
+}
+// 方式二：一路传到底再回头（递归，好友按学号从小到大）。事件：visit（传给 v）/ back（v 没有新朋友，退回 to）/ done（回到起点，结束）
+function dfsRun() {
+  const vis = {}, parent = {}, seq = [], ev = [], stack = [];
+  const snap = () => ({ stack: stack.slice(), vis: Object.assign({}, vis), seq: seq.slice() });
+  (function go(v, from) {
+    vis[v] = true; stack.push(v); seq.push(v); parent[v] = from;
+    ev.push(Object.assign({ t: 'visit', v, frm: from }, snap()));
+    for (const w of ADJ[v]) if (!vis[w]) go(w, v);
+    stack.pop();
+    ev.push(Object.assign(from !== null ? { t: 'back', v, to: from } : { t: 'done', v, to: null }, snap()));
+  })(START, null);
+  const segs = [];                // 连续的 visit = 一段"一路传到底"，连续的 back / done = 一段"回头"
+  ev.forEach((e, i) => { const kind = e.t === 'visit' ? 'go' : 'back'; if (segs.length && segs[segs.length - 1].kind === kind) segs[segs.length - 1].b = i; else segs.push({ kind, a: i, b: i }); });
+  return { ev, seq, parent, segs };
+}
+const BFS = bfsRun(), DFS = dfsRun(), MAXL = BFS.maxL;
+const DFS_SEGS = DFS.segs;
+// 钩子"重复通知"：每人收到就转给所有好友时，第一处同时被 ≥ 2 人通知的同学
+const DUP = (() => { for (let L = 1; L <= MAXL; L++) for (const w of BFS.layers[L]) { const ss = BFS.layers[L - 1].filter((s) => ADJ[s].includes(w)); if (ss.length >= 2) return { L, target: w, senders: ss }; } return null; })();
+
+// =====================================================================
+//  步骤表（每按一下走一步）。lay：center（图在中间）/ side（图在左、右边是"通知顺序"）/ dual（左右两张图）/ text（纯文字）
+// =====================================================================
+const SEC_NAMES = ['情境', '方式一', '方式二', '提问', '引出本课'];
+let STEPS = [], SEC_FIRST = {};
+(function buildSteps() {
+  const S = [], add = (o) => S.push(Object.assign({ d3: true }, o));
+  ['title', 'people', 'edges', 'got', 'ask'].forEach((k) => add({ sec: 1, kind: k, lay: 'center' }));
+  for (let L = 1; L <= MAXL; L++) add({ sec: 2, kind: 'bfs', L, lay: 'side' });
+  DFS_SEGS.forEach((g, k) => add({ sec: 3, kind: 'dfs', seg: k, lay: 'side' }));
+  add({ sec: 4, kind: 'diff', lay: 'dual' });
+  add({ sec: 4, kind: 'dup', lay: 'center' });
+  add({ sec: 4, kind: 'flag', lay: 'center' });
+  add({ sec: 5, kind: 'vertex', lay: 'center' });
+  add({ sec: 5, kind: 'trav', lay: 'center' });
+  add({ sec: 5, kind: 'names', lay: 'dual' });
+  add({ sec: 5, kind: 'today', lay: 'text', d3: false });
+  const cnt = {}; S.forEach((o) => { cnt[o.sec] = (cnt[o.sec] || 0) + 1; o.n = cnt[o.sec] - 1; });
+  SEC_FIRST = {}; S.forEach((o, i) => { if (SEC_FIRST[o.sec] === undefined) SEC_FIRST[o.sec] = i; });
+  STEPS = S;
+})();
+const IDX_VERTEX = STEPS.findIndex((o) => o.kind === 'vertex');
+
+// ---------------- 时间表 ----------------
+const PEOPLE_T = (i) => 0.15 + 0.13 * i, EDGE_T = (i) => 0.15 + 0.11 * i;
+const DROP_T = 0.95;                                    // 第 4 步：信封落到小红身上
+const BFS_TRAVEL = 1.5, bfsT0 = (L) => (L === 1 ? 0.95 : 0.4);
+const EVD = { visit: 1.05, back: 0.62, done: 0.55 }, VMOVE = 0.74;
+const dfsT0 = (n) => (n === 0 ? 0.95 : 0.35);
+function dfsSched(n) {
+  const S = DFS_SEGS[n], list = []; let t = dfsT0(n);
+  for (let i = S.a; i <= S.b; i++) { if (i === 0) continue; const d = EVD[DFS.ev[i].t]; list.push({ i, t, d }); t += d; }   // 第 0 个事件（起点）上一段已经亮着
+  return { list, end: t };
+}
+const DUP_T0 = 0.9, DUP_TRAVEL = 1.4;
+const FLAG_T = (i) => 0.35 + 0.2 * i;
+const TRAV_T = (i) => 0.5 + 0.3 * i;
+function stepDur(o) {
+  switch (o.kind) {
+    case 'title': return 1.0;
+    case 'people': return PEOPLE_T(N - 1) + 0.5;
+    case 'edges': return EDGE_T(EDGES.length - 1) + 0.55;
+    case 'got': return DROP_T + 1.2;
+    case 'ask': return 1.3;
+    case 'bfs': return bfsT0(o.L) + BFS_TRAVEL + 1.1;
+    case 'dfs': return dfsSched(o.seg).end + 0.6;
+    case 'diff': case 'names': return 1.9;
+    case 'dup': return DUP_T0 + DUP_TRAVEL + 0.9;
+    case 'flag': return FLAG_T(N - 1) + 0.9;
+    case 'vertex': return 3.0;
+    case 'trav': return TRAV_T(N - 1) + 0.6;
+    case 'today': return 1.6;
+    default: return 1.0;
+  }
+}
+
+// ---------------- 播放状态 ----------------
+const PH = { i: 0, t0: 0, layFrom: null, layT0: -100 };
+const stepNow = () => STEPS[PH.i];
+function goStep(i, instant) {
+  i = Math.max(0, Math.min(STEPS.length - 1, i));
+  const was3D = use3D(STEPS[PH.i]);
+  PH.i = i; PH.t0 = instant ? now() - 100 : now();
+  PH.layFrom = instant ? null : Object.assign({}, LCUR); PH.layT0 = now();
+  camStepChange(instant || !was3D);
+}
+function next() {
+  const dt = now() - PH.t0;
+  if (dt < stepDur(stepNow())) { PH.t0 = now() - 100; PH.layFrom = null; camFinish(); return; }   // 动画没放完：先放完
+  if (PH.i < STEPS.length - 1) goStep(PH.i + 1);
+}
+function prev() { if (PH.i > 0) goStep(PH.i - 1, true); }
+function jumpSec(n) { if (SEC_FIRST[n] !== undefined) goStep(SEC_FIRST[n]); }
+function lastOfSec(sec) { let k = SEC_FIRST[sec]; while (k + 1 < STEPS.length && STEPS[k + 1].sec === sec) k++; return k; }
+function enter() { goStep(lastOfSec(stepNow().sec)); }
+function restart() { goStep(SEC_FIRST[stepNow().sec]); }
+let toast = null;
+function showToast(text) { toast = { text, t0: now() }; }
+
+// =====================================================================
+//  文字：v1 这种写法自动排成"斜体 v + 下标"（和正课同一套）
+// =====================================================================
+function fontOf(size, weight, mono) { return `${Math.max(700, weight || 700)} ${size}px ${mono ? FONT_MONO : FONT_SANS}`; }
+const vFont = (size) => `italic 700 ${Math.round(size * 1.08)}px ${FONT_V}`;
+const subFont = (size) => `700 ${Math.round(size * 0.62)}px ${FONT_SANS}`;
+function segsOf(str, mono) {
+  if (mono) return [{ s: str }];
+  const out = [], re = /v(\d+)/g; let last = 0, m;
+  while ((m = re.exec(str))) { if (m.index > last) out.push({ s: str.slice(last, m.index) }); out.push({ v: m[1] }); last = re.lastIndex; }
+  if (last < str.length) out.push({ s: str.slice(last) });
+  return out;
+}
+function segW(g, size, weight, mono) {
+  if (g.s !== undefined) { ctx.font = fontOf(size, weight, mono); return ctx.measureText(g.s).width; }
+  ctx.font = vFont(size); const a = ctx.measureText('v').width; ctx.font = subFont(size); return a + ctx.measureText(g.v).width + size * 0.06;
+}
+function segDraw(g, x, y, size, weight, mono, color, halo) {
+  const strokeFill = (s, xx, yy) => { if (halo) { ctx.lineJoin = 'round'; ctx.lineWidth = halo; ctx.strokeStyle = 'rgba(250,247,240,0.96)'; ctx.strokeText(s, xx, yy); } else { ctx.fillStyle = color; ctx.fillText(s, xx, yy); } };
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  if (g.s !== undefined) { ctx.font = fontOf(size, weight, mono); strokeFill(g.s, x, y); return; }
+  ctx.font = vFont(size); const a = ctx.measureText('v').width; strokeFill('v', x, y - size * 0.06);
+  ctx.font = subFont(size); strokeFill(g.v, x + a + size * 0.03, y + size * 0.26);
+}
+function normParts(p) { return typeof p === 'string' ? [[p, COL.ink]] : p; }
+function partsText(p) { return normParts(p).map((q) => q[0]).join(''); }
+function measureParts(parts, size, weight, mono) { let w = 0; for (const q of normParts(parts)) for (const g of segsOf(q[0], mono)) w += segW(g, size, weight, mono); return w; }
+const FLOG = { on: false, list: [] };
+function drawParts(parts, x, y, size, o) {
+  o = o || {}; parts = normParts(parts);
+  const W = measureParts(parts, size, o.weight, o.mono);
+  let x0 = o.align === 'left' ? x : o.align === 'right' ? x - W : x - W / 2;
+  if (FLOG.on) {
+    const m = ctx.getTransform(), b = VIEW.dpr * VIEW.s, sc = Math.hypot(m.a, m.b) / b;
+    const X = (m.a * x0 + m.c * y + m.e - VIEW.dpr * VIEW.ox) / b, Y = (m.b * x0 + m.d * y + m.f - VIEW.dpr * VIEW.oy) / b;
+    FLOG.list.push({ s: partsText(parts), size: Math.round(size * sc * 10) / 10, weight: Math.max(700, o.weight || 700), role: o.role || 'text', mono: !!o.mono,
+      x: Math.round(X), y: Math.round(Y), w: Math.round(W * sc), h: Math.round(size * sc), alpha: Math.round((o.alpha === undefined ? 1 : o.alpha) * ctx.globalAlpha * 100) / 100 });
+  }
+  ctx.save(); ctx.globalAlpha = (o.alpha === undefined ? 1 : o.alpha) * ctx.globalAlpha;
+  for (const pass of o.halo ? [o.halo, 0] : [0]) {
+    let xx = x0;
+    for (const q of parts) for (const g of segsOf(q[0], o.mono)) { segDraw(g, xx, y, size, o.weight, o.mono, q[1] || COL.ink, pass); xx += segW(g, size, o.weight, o.mono); }
+  }
+  ctx.restore();
+  return W;
+}
+function drawItems(items, dt) {
+  for (const it of items) {
+    const a = it.delay === undefined ? 1 : prog(dt, it.delay, 0.5, easeOut);
+    if (a <= 0.001) continue;
+    ctx.save(); ctx.translate(0, (1 - a) * 14);
+    drawParts(it.p, it.x, it.y, it.size, { align: it.align, mono: it.mono, weight: it.weight || 800, alpha: a * (it.alpha === undefined ? 1 : it.alpha), halo: it.halo, role: it.role });
+    ctx.restore();
+  }
+}
+function vname(v, x, y, size, color, alpha, role) { drawParts([['v' + v, color]], x, y, size, { alpha, weight: 800, role: role || 'vname' }); }
+function roundRect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+function card(x, y, w, h, r, alpha, edge) {
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.shadowColor = 'rgba(90,70,30,0.12)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 5;
+  roundRect(x, y, w, h, r); ctx.fillStyle = COL.card; ctx.fill(); ctx.restore();
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; roundRect(x, y, w, h, r); ctx.lineWidth = edge ? 5 : 2; ctx.strokeStyle = edge || COL.cardLine; ctx.stroke(); ctx.restore();
+}
+function line(a, b, w, color, alpha, dash) {
+  if (alpha <= 0.001) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.lineWidth = w; if (dash) ctx.setLineDash(dash);
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore();
+}
+const pmix = (a, b, k) => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
+function ringAt(p, r, color, a, w, dash) { if (a <= 0.01 || r <= 0.5) return; ctx.save(); ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.lineWidth = w; ctx.strokeStyle = color; if (dash) ctx.setLineDash(dash); ctx.stroke(); ctx.restore(); }
+
+// =====================================================================
+//  每一步、每一刻的"图的状态"（3D 和 2D 共用同一份，保证两种画法内容一致）
+//  board = { appear{v}, edgeK[i], hot, fill{v}, txt{v}, tree[{e, from, to, k, c, alpha}], envs[{at | from,to,k, c, drop, alpha}],
+//            ripples[{v, k, c}], pulses[{v, k, c}], rings[{v, c, a, dash}], flags{v}, alpha }
+// =====================================================================
+const WHITE = '#FFFFFF';
+function blank() {
+  const b = { appear: {}, edgeK: EDGES.map(() => 1), hot: 0, fill: {}, txt: {}, tree: [], envs: [], ripples: [], pulses: [], rings: [], flags: {}, alpha: 1 };
+  for (let v = 1; v <= N; v++) { b.appear[v] = 1; b.fill[v] = WHITE; b.txt[v] = COL.ink; }
+  return b;
+}
+const LOOP = () => ((now() - PH.t0) % 1.4) / 1.4;           // 循环的脉冲（撞墙 / 重复通知）
+// --- 方式一 ---
+const OLD1 = tint(C1, 0.22), OLD1T = deep(C1, 0.12);
+function setFull(b, v, c) { b.fill[v] = c; b.txt[v] = WHITE; }
+function setOld(b, v, c) { b.fill[v] = tint(c, 0.22); b.txt[v] = deep(c, 0.12); }
+function bfsBoard(L, dt) {
+  const b = blank(), t0 = bfsT0(L), ta = t0 + BFS_TRAVEL, kTr = prog(dt, t0, BFS_TRAVEL, easeIO), kIn = prog(dt, ta, 0.3);
+  for (const v of BFS.order) {
+    const l = BFS.layer[v];
+    if (l < L - 1) setOld(b, v, C1);
+    else if (l === L - 1) {
+      const c = L === 1 ? mixHex(C2, C1, prog(dt, 0, 0.5)) : C1;          // 第 1 层那一步：小红从橙色（收到通知）换成方式一的蓝色
+      if (dt < ta) setFull(b, v, c); else { b.fill[v] = mixHex(c, OLD1, prog(dt, ta, 0.4)); b.txt[v] = prog(dt, ta, 0.4) > 0.5 ? OLD1T : WHITE; }
+    } else if (l === L && kIn > 0) { b.fill[v] = mixHex(WHITE, C1, kIn); b.txt[v] = kIn > 0.5 ? WHITE : COL.ink; }
+  }
+  for (const v of BFS.order) {
+    const l = BFS.layer[v], p = BFS.parent[v];
+    if (!l || l > L) continue;
+    if (l < L) b.tree.push({ e: edgeIdx(p, v), from: p, to: v, k: 1, c: tint(C1, 0.5) });
+    else if (kTr > 0) b.tree.push({ e: edgeIdx(p, v), from: p, to: v, k: kTr, c: C1 });
+  }
+  if (L === 1 && dt < t0) b.envs.push({ at: START, c: mixHex(C2, C1, prog(dt, 0, 0.5)) });
+  if (kTr > 0 && kTr < 1) BFS.layers[L].forEach((v) => b.envs.push({ from: BFS.parent[v], to: v, k: kTr, c: C1 }));
+  BFS.layers[L - 1].forEach((v) => b.ripples.push({ v, k: prog(dt, t0, 1.1), c: C1 }));
+  BFS.layers[L].forEach((v) => b.ripples.push({ v, k: prog(dt, ta, 1.1), c: C1 }));
+  return b;
+}
+function bfsFinalBoard(shadeByLayer) {
+  const b = blank(), shades = [deep(C1, 0.18), C1, tint(C1, 0.6), tint(C1, 0.36)];
+  for (const v of BFS.order) {
+    const l = BFS.layer[v];
+    if (shadeByLayer) { b.fill[v] = shades[Math.min(l, 3)]; b.txt[v] = l <= 1 ? WHITE : deep(C1, 0.12); } else setOld(b, v, C1);
+    if (l) b.tree.push({ e: edgeIdx(BFS.parent[v], v), from: BFS.parent[v], to: v, k: 1, c: shadeByLayer ? C1 : tint(C1, 0.5) });
+  }
+  return b;
+}
+// --- 方式二 ---
+function dfsView(n, dt) {
+  const S = DFS_SEGS[n], sc = dfsSched(n);
+  let si = n === 0 ? 0 : S.a - 1, move = null, push = null, envA = 1;
+  for (const s of sc.list) {
+    const e = DFS.ev[s.i], u = (dt - s.t) / s.d;
+    if (e.t === 'visit') { if (u >= VMOVE) si = s.i; if (u >= 0 && u < 1) { if (u < VMOVE) move = { from: e.frm, to: e.v, k: easeIO(u / VMOVE) }; else push = { v: e.v, k: (u - VMOVE) / (1 - VMOVE) }; } }
+    else if (e.t === 'back') { if (u >= 0.04) si = s.i; if (u >= 0 && u < 1) move = { from: e.v, to: e.to, k: easeIO(u) }; }
+    else { if (u >= 0) { si = s.i; envA = 1 - clamp01(u * 1.4); } }
+  }
+  return { snap: DFS.ev[si], si, move, push, envA, end: sc.end };
+}
+function dfsBoard(n, dt) {
+  const b = blank(), V = dfsView(n, dt), snap = V.snap, S = DFS_SEGS[n];
+  for (let v = 1; v <= N; v++) {
+    if (!snap.vis[v]) continue;
+    if (snap.stack.includes(v)) setFull(b, v, C2); else setOld(b, v, C2);
+    if (V.push && V.push.v === v) { const k = clamp01(V.push.k * 2.5); b.fill[v] = mixHex(WHITE, C2, k); b.txt[v] = k > 0.5 ? WHITE : COL.ink; }
+    const p = DFS.parent[v];
+    if (p) b.tree.push({ e: edgeIdx(p, v), from: p, to: v, k: 1, c: snap.stack.includes(v) ? C2 : tint(C2, 0.5) });
+  }
+  if (V.move && DFS.parent[V.move.to] === V.move.from && !snap.vis[V.move.to]) b.tree.push({ e: edgeIdx(V.move.from, V.move.to), from: V.move.from, to: V.move.to, k: V.move.k, c: C2 });
+  if (V.move) b.envs.push({ from: V.move.from, to: V.move.to, k: V.move.k, c: C2 });
+  else if (snap.stack.length) b.envs.push({ at: snap.stack[snap.stack.length - 1], c: C2 });
+  else if (V.envA > 0.01) b.envs.push({ at: START, c: C2, alpha: V.envA });
+  if (n === 0 && dt < 0.6) {                    // 第 1 步：方式一的颜色退干净（只留小红）
+    const F = bfsFinalBoard(false), k = prog(dt, 0, 0.6);
+    for (let v = 1; v <= N; v++) { b.fill[v] = mixHex(F.fill[v], b.fill[v], k); if (k < 0.5) b.txt[v] = F.txt[v]; }
+    F.tree.forEach((t) => b.tree.push(Object.assign({}, t, { alpha: 1 - k })));
+    if (S.a === 0) b.fill[START] = mixHex(OLD1, C2, k);
+  }
+  const info = dfsEndInfo(n);
+  if (dt >= V.end && info) {
+    if (info.dead) b.pulses.push({ v: info.dead, k: LOOP(), c: COL.bad });
+    if (info.cand) b.rings.push({ v: info.cand, c: C2, a: 0.55 + 0.45 * Math.sin(LOOP() * Math.PI * 2), dash: true });
+  }
+  return b;
+}
+function dfsEndInfo(n) {      // 这一段放完：一路到底 → 最后那个人没有新朋友；回头（还没回到起点）→ 还能传给谁
+  const S = DFS_SEGS[n], e = DFS.ev[S.b];
+  if (!e.stack.length) return { dead: null, cand: null, top: null, final: true };
+  const top = e.stack[e.stack.length - 1], U = ADJ[top].filter((w) => !e.vis[w]);
+  return { top, dead: S.kind === 'go' && !U.length ? top : null, cand: S.kind === 'back' && U.length ? U[0] : null, final: false };
+}
+// 两张图并排时：方式一按层、方式二按"传了几手"（链上第几个）着色，越远越浅 —— 方式一只有 4 档，方式二一路深下去 7 档
+const DFS_DEPTH = (() => { const d = {}; DFS.ev.forEach((e) => { if (e.t === 'visit') d[e.v] = e.stack.length; }); return d; })();
+const DFS_MAXD = Math.max(...Object.values(DFS_DEPTH));
+function dfsFinalBoard() {
+  const b = blank();
+  for (let v = 1; v <= N; v++) {
+    const k = (DFS_DEPTH[v] - 1) / (DFS_MAXD - 1);
+    b.fill[v] = k < 0.5 ? mixHex(deep(C2, 0.18), C2, k * 2) : mixHex(C2, tint(C2, 0.36), (k - 0.5) * 2); b.txt[v] = k <= 0.5 ? WHITE : deep(C2, 0.12);
+    const p = DFS.parent[v]; if (p) b.tree.push({ e: edgeIdx(p, v), from: p, to: v, k: 1, c: C2 });
+  }
+  return b;
+}
+// --- 提问：重复通知 ---
+function dupBoard(dt) {
+  const b = blank(), L = DUP.L, ta = DUP_T0 + DUP_TRAVEL, k = prog(dt, DUP_T0, DUP_TRAVEL, easeIO);
+  for (const v of BFS.order) { const l = BFS.layer[v]; if (l < L) { if (DUP.senders.includes(v)) setFull(b, v, C1); else setOld(b, v, C1); } }
+  for (const v of BFS.order) { const l = BFS.layer[v]; if (l && l < L) b.tree.push({ e: edgeIdx(BFS.parent[v], v), from: BFS.parent[v], to: v, k: 1, c: tint(C1, 0.5) }); }
+  DUP.senders.forEach((s) => { if (k > 0) b.tree.push({ e: edgeIdx(s, DUP.target), from: s, to: DUP.target, k, c: C1 }); if (k > 0 && k < 1) b.envs.push({ from: s, to: DUP.target, k, c: C1 }); });
+  if (dt >= ta) { const kk = prog(dt, ta, 0.3); b.fill[DUP.target] = mixHex(WHITE, C1, kk); b.txt[DUP.target] = kk > 0.5 ? WHITE : COL.ink; b.pulses.push({ v: DUP.target, k: LOOP(), c: COL.bad }); }
+  return b;
+}
+function flagBoard(dt) {
+  const b = bfsFinalBoard(false);
+  BFS.order.forEach((v, i) => { b.flags[v] = prog(dt, FLAG_T(i), 0.45, easeBack); });
+  return b;
+}
+function vertexBoard(dt) {
+  const F = flagBoard(1e6), b = blank(), k = prog(dt, 0, 0.5);
+  for (let v = 1; v <= N; v++) { b.fill[v] = mixHex(F.fill[v], WHITE, k); b.txt[v] = k < 0.5 ? F.txt[v] : COL.ink; b.flags[v] = 1 - prog(dt, 0, 0.4); }
+  F.tree.forEach((t) => b.tree.push(Object.assign({}, t, { alpha: 1 - k })));
+  b.hot = Math.sin(Math.PI * prog(dt, 1.9, 1.1));
+  return b;
+}
+function travBoard(dt) {
+  const b = blank();
+  for (let v = 1; v <= N; v++) {
+    const t = TRAV_T(v - 1), k = prog(dt, t, 0.3);
+    if (k > 0) { b.fill[v] = mixHex(WHITE, tint(COL.green, 0.3), k); b.txt[v] = deep(COL.green, 0.12); }
+    b.ripples.push({ v, k: prog(dt, t, 1.0), c: COL.green });
+  }
+  return b;
+}
+// 这一步这一刻的两张图（第二张只在 dual 时有）
+function boardsFor(o, dt) {
+  switch (o.kind) {
+    case 'title': { const b = blank(); for (let v = 1; v <= N; v++) b.appear[v] = 0; b.edgeK = EDGES.map(() => 0); b.envs.push({ free: [0, -40], c: C2, drop: 0.32 + 0.04 * Math.sin(now() * 2.0) }); return [b, null]; }
+    case 'people': { const b = blank(); for (let v = 1; v <= N; v++) b.appear[v] = prog(dt, PEOPLE_T(v - 1), 0.5); b.edgeK = EDGES.map(() => 0); return [b, null]; }
+    case 'edges': { const b = blank(); b.edgeK = EDGES.map((e, i) => prog(dt, EDGE_T(i), 0.55, easeIO)); return [b, null]; }
+    case 'got': case 'ask': {
+      const b = blank(), got = o.kind === 'got', kk = got ? prog(dt, DROP_T, 0.3) : 1;
+      b.fill[START] = mixHex(WHITE, C2, kk); b.txt[START] = kk > 0.5 ? WHITE : COL.ink;
+      b.envs.push({ at: START, c: C2, drop: got ? 1 - easeIn(prog(dt, 0.1, DROP_T - 0.1)) : 0 });
+      if (got) b.ripples.push({ v: START, k: prog(dt, DROP_T, 1.1), c: C2 });
+      return [b, null];
+    }
+    case 'bfs': return [bfsBoard(o.L, dt), null];
+    case 'dfs': return [dfsBoard(o.seg, dt), null];
+    case 'diff': case 'names': { const b2 = dfsFinalBoard(); b2.alpha = prog(dt, 0.5, 0.6); return [bfsFinalBoard(true), b2]; }
+    case 'dup': return [dupBoard(dt), null];
+    case 'flag': return [flagBoard(dt), null];
+    case 'vertex': return [vertexBoard(dt), null];
+    case 'trav': return [travBoard(dt), null];
+    default: return [null, null];
+  }
+}
+// 名字 → 顶点：名字淡出，v1…v9 淡入
+function labelMix(dt) {
+  if (PH.i < IDX_VERTEX) return { name: 1, v: 0 };
+  if (PH.i > IDX_VERTEX) return { name: 0, v: 1 };
+  return { name: 1 - prog(dt, 0.6, 0.45), v: prog(dt, 1.1, 0.5) };       // 先淡出名字，再淡入 v1…v9（不叠在一起）
+}
+
+// =====================================================================
+//  2D 画法（图的摆放随步骤平滑移动）：pos' = pos × s + (cx, cy)，pos 以图的中心为原点
+// =====================================================================
+const LAYS = {
+  center: { s: 0.88, cx: 960, cy: 612 },
+  side:   { s: 0.8,  cx: 528, cy: 600 },
+  dual:   { s: 0.64, cx: 500, cy: 540 },
+  text:   { s: 0.88, cx: 960, cy: 612 },
+};
+const DUAL2 = { s: 0.64, cx: 1420, cy: 540 };
+const RV = 66, NAME_SIZE = 48;                  // 顶点半径（1 : 1 时）、图上名字字号
+let LCUR = Object.assign({}, LAYS.center);
+function curLay() {
+  const T = LAYS[stepNow().lay];
+  if (!PH.layFrom) return Object.assign({}, T);
+  const k = prog(now() - PH.layT0, 0, 0.9, easeIO);
+  if (k >= 1) { PH.layFrom = null; return Object.assign({}, T); }
+  const out = {}; for (const key in T) out[key] = lerp(PH.layFrom[key], T[key], k); return out;
+}
+const P2 = (L) => (v) => ({ x: BASE[v].x * L.s + L.cx, y: BASE[v].y * L.s + L.cy });
+const BOUNDS = (() => { const xs = PEOPLE.map((p) => p.pos[0]), ys = PEOPLE.map((p) => p.pos[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; })();
+const SLAB_PAD = 92;
+function envPos2D(env, P, L) {
+  const R = RV * L.s, off = { x: R + 36 * Math.max(0.8, L.s), y: -R * 0.45 };
+  if (env.free) return { x: env.free[0] * L.s + L.cx, y: env.free[1] * L.s + L.cy - (env.drop || 0) * 420 };
+  if (env.at) { const p = P(env.at); return { x: p.x + off.x, y: p.y + off.y - (env.drop || 0) * 420 }; }
+  const a = P(env.from), b = P(env.to), p = pmix(a, b, env.k), f = 1 - 0.85 * Math.sin(Math.PI * env.k);     // 飞到半路时贴着连线走
+  return { x: p.x + off.x * f, y: p.y + off.y * f - Math.sin(Math.PI * env.k) * 34 * L.s };
+}
+function drawEnvelope2D(p, c, s, alpha) {
+  const w = 58 * s, h = 40 * s;
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.translate(p.x, p.y); ctx.rotate(-0.12);
+  ctx.shadowColor = 'rgba(60,40,10,0.22)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+  roundRect(-w / 2, -h / 2, w, h, 5); ctx.fillStyle = WHITE; ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 3; ctx.strokeStyle = COL.vStroke; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-w / 2 + 2, -h / 2 + 2); ctx.lineTo(0, h * 0.12); ctx.lineTo(w / 2 - 2, -h / 2 + 2); ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+  ctx.restore();
+}
+function drawFlag2D(p, k, s) {
+  if (k <= 0.01) return;
+  const h = 70 * s * k, base = { x: p.x + RV * s * 0.55, y: p.y - RV * s * 0.55 };
+  line(base, { x: base.x, y: base.y - h }, 4, COL.ink, Math.min(1, k * 1.5));
+  ctx.save(); ctx.globalAlpha = Math.min(1, k * 1.5); ctx.beginPath(); ctx.moveTo(base.x, base.y - h); ctx.lineTo(base.x + 34 * s * k, base.y - h + 14 * s); ctx.lineTo(base.x, base.y - h + 28 * s); ctx.closePath(); ctx.fillStyle = C2; ctx.fill(); ctx.restore();
+}
+function drawBoard2D(b, L, opt) {
+  if (!b) return;
+  const A = b.alpha, P = P2(L), R = RV * L.s; if (A <= 0.001) return;
+  ctx.save(); ctx.globalAlpha = A;
+  // 台面（和 3D 的台子同一块地方）
+  const x0 = BOUNDS.x0 * L.s + L.cx - SLAB_PAD * L.s, y0 = BOUNDS.y0 * L.s + L.cy - SLAB_PAD * L.s, w = (BOUNDS.x1 - BOUNDS.x0 + 2 * SLAB_PAD) * L.s, h = (BOUNDS.y1 - BOUNDS.y0 + 2 * SLAB_PAD) * L.s;
+  roundRect(x0, y0 + 10 * L.s, w, h, 50 * L.s); ctx.fillStyle = COL.slabSide; ctx.fill();
+  roundRect(x0, y0, w, h, 50 * L.s); ctx.fillStyle = COL.slab; ctx.fill();
+  // 边
+  EDGES.forEach(([a, c], i) => { const k = b.edgeK[i]; if (k <= 0.001) return; line(P(a), pmix(P(a), P(c), k), (7 + 4 * b.hot) * Math.max(0.7, L.s), mixHex(COL.edge, COL.ink2, b.hot), 1); });
+  b.tree.forEach((t) => line(P(t.from), pmix(P(t.from), P(t.to), t.k), 13 * Math.max(0.75, L.s), t.c, t.alpha === undefined ? 1 : t.alpha));
+  // 波纹
+  b.ripples.forEach((r) => { if (r.k <= 0 || r.k >= 1) return; ringAt(P(r.v), R + 8 + 80 * L.s * r.k, r.c, (1 - r.k) * 0.85, 6 - 3 * r.k); ringAt(P(r.v), R + 8 + 80 * L.s * Math.max(0, r.k - 0.18), r.c, (1 - r.k) * 0.35, 3); });
+  // 顶点
+  for (let v = 1; v <= N; v++) {
+    const k = b.appear[v]; if (k <= 0.01) continue;
+    const p = P(v), sc = easeBack(k);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.scale(sc, sc);
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = b.fill[v]; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = COL.vStroke; ctx.stroke();
+    ctx.restore();
+  }
+  b.rings.forEach((r) => ringAt(P(r.v), R + 12, r.c, r.a, 6, r.dash ? [14, 10] : null));
+  b.pulses.forEach((r) => { if (r.k <= 0 || r.k >= 1) return; ringAt(P(r.v), R + 8 + 36 * r.k, r.c, 1 - r.k, 7 - 4 * r.k); });
+  for (let v = 1; v <= N; v++) if (b.flags[v]) drawFlag2D(P(v), b.flags[v], L.s);
+  ctx.restore();
+  if (opt && opt.names) drawNames(b, P, A);
+  b.envs.forEach((e) => drawEnvelope2D(envPos2D(e, P, L), e.c, Math.max(0.8, L.s) * (e.free ? 1.6 : 1), A * (e.alpha === undefined ? 1 : e.alpha)));
+}
+// 图上的名字 / 顶点名（3D 时是按台面中心投影后画在平面层上的）
+function drawNames(b, at, A) {
+  const lm = labelMix(now() - PH.t0);
+  for (let v = 1; v <= N; v++) {
+    const k = b.appear[v]; if (k <= 0.3) continue;
+    const p = at(v), a = A * clamp01((k - 0.3) / 0.5);
+    if (lm.name > 0.01) drawParts([[nm(v), b.txt[v]]], p.x, p.y + 2, NAME_SIZE, { weight: 800, alpha: a * lm.name, role: 'vname' });
+    if (lm.v > 0.01) vname(v, p.x, p.y + 1, NAME_SIZE, b.txt[v], a * lm.v);
+  }
+}
+
+// ---------------- 右边：通知顺序（方式一按层一行，方式二每"一路到底"一行） ----------------
+const PANEL = { x: 1060, y: 300, row0: 352, rowH: 104, ph: 84, pad: 26, gap: 14, labW: 176, arrow: 30 };
+function pillW(v) { return measureParts([[nm(v), WHITE]], 56, 800) + PANEL.pad; }
+function panelRows(o, dt) {
+  const rows = [];
+  if (o.kind === 'bfs') {
+    const ta = bfsT0(o.L) + BFS_TRAVEL;
+    for (let L = 0; L <= o.L; L++) rows.push({ label: L === 0 ? '起点' : `第 ${L} 层`, vs: BFS.layers[L], c: C1, k: L === o.L ? prog(dt, ta, 0.45) : 1 });
+  }
+  if (o.kind === 'dfs') {
+    const V = dfsView(o.seg, dt), seen = new Set(V.snap.seq);
+    DFS_SEGS.forEach((S, k) => {
+      if (S.kind !== 'go' || k > o.seg) return;
+      const vs = []; for (let i = S.a; i <= S.b; i++) if (seen.has(DFS.ev[i].v)) vs.push(DFS.ev[i].v);
+      const pk = {}; if (V.push) pk[V.push.v] = V.push.k;
+      if (vs.length) rows.push({ label: '', vs, c: C2, pk, arrows: true });
+    });
+  }
+  return rows;
+}
+function drawPanel(rows, alpha) {
+  if (!rows.length || alpha <= 0.001) return;
+  drawParts([['通知顺序', COL.ink2]], PANEL.x, PANEL.y, 44, { align: 'left', alpha, role: 'label' });
+  rows.forEach((r, j) => {
+    const yc = PANEL.row0 + j * PANEL.rowH + PANEL.ph / 2;
+    let x = PANEL.x;
+    if (r.label) { drawParts([[r.label, COL.ink2]], x, yc, 44, { align: 'left', alpha, role: 'label' }); x += PANEL.labW; }
+    r.vs.forEach((v, i) => {
+      const w = pillW(v);
+      let k = r.k === undefined ? 1 : r.k; if (r.pk && r.pk[v] !== undefined) k = r.pk[v];
+      const sc = easeBack(clamp01(k * 1.3));
+      if (i && r.arrows) {     // 一路传：方块之间一个小箭头
+        const ax = x - PANEL.arrow + 6, a2 = alpha * clamp01(k * 2);
+        ctx.save(); ctx.globalAlpha = a2; ctx.beginPath(); ctx.moveTo(ax, yc - 11); ctx.lineTo(ax + 14, yc); ctx.lineTo(ax, yc + 11); ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = COL.ink3; ctx.stroke(); ctx.restore();
+      }
+      if (sc > 0.15) {
+        ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x + w / 2, yc); ctx.scale(sc, sc);
+        roundRect(-w / 2, -PANEL.ph / 2, w, PANEL.ph, 14); ctx.fillStyle = r.c; ctx.fill(); ctx.restore();
+        if (sc > 0.5) drawParts([[nm(v), WHITE]], x + w / 2, yc + 2, 56, { weight: 800, alpha, role: 'cell' });
+      }
+      x += w + (r.arrows ? PANEL.arrow : PANEL.gap);
+    });
+  });
+}
+
+// =====================================================================
+//  每一步的文字（画的和导出给核对脚本的是同一份）。标题一句话，说明最多一行；其余老师口头讲（README）
+// =====================================================================
+const XR = 1060, LY = [84, 170], TS = 72, DS = 56;
+const CAPY = [872, 950];                // dual：两张图下面的字
+function content(o) {
+  const it = [];
+  const P = (p, x, y, size, extra) => it.push(Object.assign({ p, x, y, size, weight: 800 }, extra || {}));
+  const R = (lines) => lines.forEach((l, j) => { if (l) P(l[0], XR, LY[j], j === 0 ? TS : DS, Object.assign({ align: 'left', role: j === 0 ? 'title' : 'desc' }, l[1] || {})); });
+  const Cn = (title, desc, dd) => { P(title, 960, LY[0], TS, { role: 'title', halo: 14 }); if (desc) P(desc, 960, LY[1], DS, { role: 'desc', halo: 14, delay: dd }); };
+  switch (o.kind) {
+    case 'title': P([['一条消息如何', COL.ink], ['传遍全班', C2], ['？', COL.ink]], 960, 92, 88, { role: 'title', halo: 16 }); break;
+    case 'people': Cn([['全班 ', COL.ink], [`${N} 位同学`, C2]]); break;
+    case 'edges': Cn([['连线 = ', COL.ink], ['好朋友', C2]]); break;
+    case 'got': Cn([[nm(START), C2], [' 收到一条通知', COL.ink]]); break;
+    case 'ask': Cn('你会怎么传？', [['只能传给', COL.ink2], ['好朋友', C2]], 0.5); break;
+    case 'bfs': {
+      if (o.L === 1) R([[[['方式一：', COL.ink], ['先通知所有好友', C1]]]]);
+      else if (o.L === 2) R([[[['再通知', COL.ink], ['好友的好友', C1]]]]);
+      else R([[[['一层层', C1], ['向外扩散', COL.ink]]]]);
+      break;
+    }
+    case 'dfs': {
+      const S = DFS_SEGS[o.seg], info = dfsEndInfo(o.seg), end = dfsSched(o.seg).end;
+      if (S.kind === 'go') R([[o.seg === 0 ? [['方式二：', COL.ink], ['一路传到底', C2]] : [['接着', COL.ink], ['一路传到底', C2]]], [[[nm(info.dead), C2], [' 没有新朋友', COL.ink2]], { delay: end }]]);
+      else if (!info.final) R([[[['回到 ', COL.ink], [nm(info.top), C2]]], [[['还能传给 ', COL.ink2], [nm(info.cand), C2]], { delay: end }]]);
+      else R([[[['一路退回 ', COL.ink], [nm(START), C2]]], [[['全班都知道了', COL.ink2]], { delay: end }]]);
+      break;
+    }
+    case 'diff':
+      Cn('有什么区别？');
+      P([['方式一', C1]], DUAL_CAP[0], CAPY[0], DS, { role: 'desc', delay: 0.3 });
+      P([['方式二', C2]], DUAL_CAP[1], CAPY[0], DS, { role: 'desc', delay: 0.8 });
+      break;
+    case 'dup': Cn('只通知一次、不遗漏？', [[nm(DUP.target), C1], [' 收到 2 次', COL.bad]], DUP_T0 + DUP_TRAVEL + 0.15); break;
+    case 'flag': Cn([['通知过就', COL.ink], ['插旗', C2]], [['不重复、不遗漏', COL.ink2]], FLAG_T(N - 1) + 0.4); break;
+    case 'vertex': Cn([['同学 → ', COL.ink], ['顶点', C2]], [['好友关系 → ', COL.ink], ['边', C2]], 1.9); break;
+    case 'trav': Cn([['图的遍历', C2]], [['从一个顶点出发，', COL.ink], ['访遍所有顶点', C2]], 0.2); break;
+    case 'names':
+      Cn('两种遍历');
+      P([['方式一', COL.ink2]], DUAL_CAP[0], CAPY[0], 44, { role: 'label', delay: 0.3 });
+      P([['广度优先', C1], [' BFS', C1]], DUAL_CAP[0], CAPY[1], 64, { role: 'desc', delay: 0.5 });
+      P([['方式二', COL.ink2]], DUAL_CAP[1], CAPY[0], 44, { role: 'label', delay: 0.9 });
+      P([['深度优先', C2], [' DFS', C2]], DUAL_CAP[1], CAPY[1], 64, { role: 'desc', delay: 1.1 });
+      break;
+    case 'today':
+      P([['今天学：', COL.ink], ['图的遍历', C2]], 960, 230, 88, { role: 'title' });
+      TODAY.forEach((c, k) => { P(c.n, c.x, 520, 56, { role: 'desc', delay: c.d }); P(c.t, c.x, 620, 72, { role: 'title', delay: c.d }); P(c.e, c.x, 718, 56, { role: 'desc', delay: c.d }); });
+      break;
+  }
+  return it;
+}
+const DUAL_CAP = [500, 1420];
+const TODAY = [
+  { x: 620, d: 0.3, c: C2, n: [['①', C2]], t: [['深度优先遍历', C2]], e: [['DFS', deep(C2, 0.1)]] },
+  { x: 1300, d: 0.8, c: C1, n: [['②', C1]], t: [['广度优先遍历', C1]], e: [['BFS', deep(C1, 0.1)]] },
+];
+function drawToday(dt) {
+  TODAY.forEach((c) => { const a = prog(dt, c.d, 0.5, easeOut); if (a <= 0.001) return; ctx.save(); ctx.translate(0, (1 - a) * 14); card(c.x - 290, 430, 580, 360, 28, a, tint(c.c, 0.55)); ctx.restore(); });
+}
+
+// =====================================================================
+//  3D 模块（three.js 内联）。除最后一步（纯文字）外都用；失败就退回 2D
+//  世界坐标：x = 设计稿 x / 100，z = 设计稿 y / 100（正俯视时 1 单位 = 100 像素）
+// =====================================================================
+const W3 = { ok: false, on: false, reason: '', fpsChecked: false, frames: [] };
+const BY = 0.14, PHT = 0.3, RW = 0.7, DX = 14.2;   // 台面高、顶点台子高、台子半径、第二张图往右挪多少
+const WP = (v) => ({ x: BASE[v].x / 100, z: BASE[v].y / 100 });
+function init3D() {
+  if (QS.get('mode') === '2d') { W3.reason = '网址里带了 ?mode=2d，强制 2D'; return; }
+  if (typeof THREE === 'undefined') { W3.reason = '没有 three.js'; return; }
+  try {
+    const r = new THREE.WebGLRenderer({ canvas: glc, antialias: true, preserveDrawingBuffer: REC, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: QS.get('mode') !== '3d' });
+    r.setClearColor(COL.bg, 1);
+    W3.r = r; W3.scene = new THREE.Scene();
+    W3.cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 300);      // 比正课窄一点：远近的台子大小差得少，名字都装得下
+    W3.scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cfbf, 2.3));
+    const sun = new THREE.DirectionalLight(0xfff6ea, 1.25); sun.position.set(-4, 10, 7); W3.scene.add(sun);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), basicM(COL.bg)); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; W3.scene.add(floor);
+    W3.B = [build3DBoard(0), build3DBoard(DX)];
+    W3.ok = true; W3.on = true; W3.reason = '';
+    glc.addEventListener('webglcontextlost', (e) => { e.preventDefault(); W3.ok = false; W3.on = false; W3.reason = 'WebGL 上下文丢失'; showToast('3D 出错，已换成 2D 画面'); });
+  } catch (e) { W3.ok = false; W3.on = false; W3.reason = 'WebGL 不可用（' + (e && e.message ? e.message.slice(0, 60) : e) + '）'; }
+}
+const basicM = (c, extra) => new THREE.MeshBasicMaterial(Object.assign({ color: c }, extra || {}));
+const lambM = (c, extra) => new THREE.MeshLambertMaterial(Object.assign({ color: c }, extra || {}));
+function placeStrip(mesh, A, B, k, y, w, h) {   // 地上的一条带子：从 A 往 B 铺到 k（0..1）
+  const L = Math.hypot(B.x - A.x, B.z - A.z) * Math.max(k, 0.001);
+  mesh.position.set(A.x + (B.x - A.x) * k / 2, y, A.z + (B.z - A.z) * k / 2);
+  mesh.scale.set(L, h, w); mesh.rotation.y = -Math.atan2(B.z - A.z, B.x - A.x);
+}
+function roundedShape(x0, z0, x1, z1, r) {
+  const s = new THREE.Shape();
+  s.moveTo(x0 + r, z0); s.lineTo(x1 - r, z0); s.quadraticCurveTo(x1, z0, x1, z0 + r); s.lineTo(x1, z1 - r); s.quadraticCurveTo(x1, z1, x1 - r, z1);
+  s.lineTo(x0 + r, z1); s.quadraticCurveTo(x0, z1, x0, z1 - r); s.lineTo(x0, z0 + r); s.quadraticCurveTo(x0, z0, x0 + r, z0);
+  return s;
+}
+const FLAG_GEO = () => {
+  const cloth = new THREE.BufferGeometry(); cloth.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.74, 0, 0, 0.46, 0, 0.34, 0.6, 0], 3));
+  const pole = new THREE.CylinderGeometry(0.02, 0.02, 0.78, 6); pole.translate(0, 0.39, 0);
+  return { cloth, pole };
+};
+function makeFlag(geo, color) {
+  const f = new THREE.Group(); f.add(new THREE.Mesh(geo.pole, lambM(COL.vStroke)));
+  const m = basicM(color, { side: THREE.DoubleSide }); f.add(new THREE.Mesh(geo.cloth, m)); f.userData.cloth = m; f.rotation.y = 0.5; return f;
+}
+function makeEnvelope() {      // 信封：白色扁盒子 + 彩色封口三角 + 地上的影子
+  const g = new THREE.Group();
+  const bodyM = lambM('#FFFFFF', { transparent: true });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.4), bodyM); g.add(body);
+  const edgeM = basicM(COL.vStroke, { transparent: true });
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.44), edgeM); rim.position.y = -0.012; g.add(rim);
+  const flapG = new THREE.BufferGeometry(); flapG.setAttribute('position', new THREE.Float32BufferAttribute([-0.28, 0.032, -0.19, 0.28, 0.032, -0.19, 0, 0.032, 0.06], 3));
+  const flapM = basicM(C2, { side: THREE.DoubleSide, transparent: true }); g.add(new THREE.Mesh(flapG, flapM));
+  g.rotation.set(0.55, -0.25, 0.08); g.scale.setScalar(1.35);
+  const sh = new THREE.Mesh(new THREE.CircleGeometry(0.34, 24), basicM('#000000', { transparent: true, opacity: 0.12, depthWrite: false })); sh.rotation.x = -Math.PI / 2;
+  return { g, sh, mats: [bodyM, edgeM, flapM], flapM };
+}
+function build3DBoard(ox) {
+  const g = new THREE.Group(); g.position.x = ox; W3.scene.add(g); g.visible = false;
+  const B = { g, ox, nodes: {}, base: [], tree: [], flags: {}, envs: [], rips: [], pulses: [], rings: [] };
+  const pad = SLAB_PAD / 100;
+  const geo = new THREE.ExtrudeGeometry(roundedShape(BOUNDS.x0 / 100 - pad, BOUNDS.y0 / 100 - pad, BOUNDS.x1 / 100 + pad, BOUNDS.y1 / 100 + pad, 0.5), { depth: BY, bevelEnabled: false, curveSegments: 10 });
+  geo.rotateX(Math.PI / 2); geo.translate(0, BY, 0);
+  g.add(new THREE.Mesh(geo, lambM(COL.slab)));
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  EDGES.forEach(() => {
+    const s = new THREE.Mesh(box, basicM(COL.edge)); g.add(s); B.base.push(s);
+    const t = new THREE.Mesh(box, basicM(C2, { transparent: true })); t.visible = false; g.add(t); B.tree.push(t);
+  });
+  const ped = new THREE.CylinderGeometry(RW, RW, PHT, 48); ped.translate(0, PHT / 2, 0);
+  const capG = new THREE.CircleGeometry(RW - 0.005, 48), ringG = new THREE.RingGeometry(RW - 0.05, RW + 0.015, 64), fg = FLAG_GEO();
+  for (let v = 1; v <= N; v++) {
+    const p = WP(v), ng = new THREE.Group(); ng.position.set(p.x, BY, p.z); g.add(ng);
+    const pm = new THREE.Mesh(ped, lambM('#F4F1EA')); ng.add(pm);
+    const cap = new THREE.Mesh(capG, basicM('#FFFFFF')); cap.rotation.x = -Math.PI / 2; cap.position.y = PHT + 0.001; ng.add(cap);
+    const ring = new THREE.Mesh(ringG, basicM(COL.vStroke)); ring.rotation.x = -Math.PI / 2; ring.position.y = PHT + 0.003; ng.add(ring);
+    B.nodes[v] = { g: ng, ped: pm, cap };
+    const f = makeFlag(fg, C2); f.position.set(p.x + 0.42, BY + PHT, p.z - 0.36); f.visible = false; g.add(f); B.flags[v] = f;
+  }
+  const ripG = new THREE.RingGeometry(0.96, 1.0, 96);
+  for (let k = 0; k < 14; k++) { const m = new THREE.Mesh(ripG, basicM(C1, { transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; g.add(m); B.rips.push(m); }
+  const pulG = new THREE.RingGeometry(RW + 0.08, RW + 0.22, 64);
+  for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(pulG, basicM(COL.bad, { transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; g.add(m); B.pulses.push(m); }
+  for (let k = 0; k < 2; k++) { const m = new THREE.Mesh(new THREE.RingGeometry(RW + 0.1, RW + 0.2, 64), basicM(C2, { transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; g.add(m); B.rings.push(m); }
+  for (let k = 0; k < 6; k++) { const e = makeEnvelope(); e.g.visible = false; e.sh.visible = false; g.add(e.g); g.add(e.sh); B.envs.push(e); }
+  return B;
+}
+const TOPY = BY + PHT, ENV_OFF = { x: 1.18, z: -0.1 };        // 信封停在台子右边一点（不挡名字）
+function envPos3D(env) {
+  if (env.free) { const x = env.free[0] / 100, z = env.free[1] / 100; return { x, y: TOPY + 0.62 + (env.drop || 0) * 4.2, z, gx: x, gz: z }; }
+  if (env.at) { const p = WP(env.at); return { x: p.x + ENV_OFF.x, y: TOPY + 0.5 + (env.drop || 0) * 4.2, z: p.z + ENV_OFF.z, gx: p.x + ENV_OFF.x, gz: p.z + ENV_OFF.z }; }
+  const f = 1 - 0.85 * Math.sin(Math.PI * env.k), a = WP(env.from), b = WP(env.to), x = lerp(a.x, b.x, env.k) + ENV_OFF.x * f, z = lerp(a.z, b.z, env.k) + ENV_OFF.z * f;     // 飞到半路时贴着连线走
+  return { x, y: TOPY + 0.5 + Math.sin(Math.PI * env.k) * 0.55, z, gx: x, gz: z };
+}
+function updateBoard3D(B, b) {
+  B.g.visible = !!b && b.alpha > 0.001;
+  if (!B.g.visible) return;
+  const s = b.alpha >= 1 ? 1 : easeOut(b.alpha);
+  B.g.scale.setScalar(Math.max(0.001, s));
+  for (let v = 1; v <= N; v++) {
+    const n = B.nodes[v], k = b.appear[v];
+    n.g.visible = k > 0.01; const sc = Math.max(0.001, easeBack(k)); n.g.scale.set(sc, sc, sc);
+    n.cap.material.color.set(b.fill[v]); n.ped.material.color.set(b.fill[v].toLowerCase() === '#ffffff' ? '#F4F1EA' : mixHex(b.fill[v], '#FFFFFF', 0.15));
+    const f = b.flags[v] || 0; B.flags[v].visible = f > 0.01; B.flags[v].scale.set(1.35, Math.max(0.01, f) * 1.35, 1.35);
+  }
+  const ec = mixHex(COL.edge, COL.ink2, b.hot);
+  EDGES.forEach(([a, c], i) => { const m = B.base[i], k = b.edgeK[i]; m.visible = k > 0.001; if (m.visible) { placeStrip(m, WP(a), WP(c), k, BY + 0.006, 0.18 + 0.1 * b.hot, 0.012); m.material.color.set(ec); } });
+  B.tree.forEach((m) => { m.visible = false; });
+  b.tree.forEach((t) => { const m = B.tree[t.e]; if (!m) return; const a = t.alpha === undefined ? 1 : t.alpha; m.visible = a > 0.01 && t.k > 0.001; placeStrip(m, WP(t.from), WP(t.to), t.k, BY + 0.025, 0.26, 0.04); m.material.color.set(t.c); m.material.opacity = a; });
+  B.rips.forEach((m) => { m.visible = false; });
+  let ri = 0;
+  b.ripples.forEach((r) => { if (r.k <= 0 || r.k >= 1) return; [0, 0.18].forEach((lag, j) => { const m = B.rips[ri++]; if (!m) return; const kk = Math.max(0, r.k - lag), rad = RW + 0.1 + 0.95 * kk, p = WP(r.v); m.visible = true; m.position.set(p.x, BY + 0.012 + 0.001 * ri, p.z); m.scale.set(rad, rad, 1); m.material.color.set(r.c); m.material.opacity = (1 - r.k) * (j ? 0.35 : 0.85); }); });
+  B.pulses.forEach((m) => { m.visible = false; });
+  b.pulses.forEach((r, j) => { const m = B.pulses[j]; if (!m || r.k <= 0 || r.k >= 1) return; const p = WP(r.v); m.visible = true; m.position.set(p.x, TOPY + 0.006, p.z); m.scale.setScalar(1 + 0.45 * r.k); m.material.color.set(r.c); m.material.opacity = 1 - r.k; });
+  B.rings.forEach((m) => { m.visible = false; });
+  b.rings.forEach((r, j) => { const m = B.rings[j]; if (!m) return; const p = WP(r.v); m.visible = true; m.position.set(p.x, TOPY + 0.006, p.z); m.material.color.set(r.c); m.material.opacity = r.a; });
+  B.envs.forEach((e) => { e.g.visible = false; e.sh.visible = false; });
+  b.envs.forEach((env, j) => {
+    const e = B.envs[j]; if (!e) return;
+    const q = envPos3D(env), a = env.alpha === undefined ? 1 : env.alpha;
+    e.g.visible = a > 0.01; e.sh.visible = e.g.visible; e.g.position.set(q.x, q.y, q.z); e.g.rotation.set(0.55, -0.25 + (env.spin || 0), 0.08); e.g.scale.setScalar(env.free ? 2.4 : 1.35); e.sh.position.set(q.gx, (env.at && !env.drop ? TOPY : BY) + 0.02, q.gz);
+    e.mats.forEach((m) => { m.opacity = a; }); e.flapM.color.set(env.c); e.sh.material.opacity = 0.12 * a;
+  });
+}
+
+// ---------------- 镜头（每一步一个机位，换步时 1 秒平滑过去；off = 画面中心往哪偏） ----------------
+const camAt = (t, dist, elev, off) => ({ p: [t[0], t[1] + dist * Math.sin(elev), t[2] + dist * Math.cos(elev)], t, up: [0, 1, 0], off });
+const CAM = {
+  center: camAt([0, 0, 0.3], 22.2, 60 * Math.PI / 180, [0, -88]),
+  side:   camAt([0, 0, 0.3], 26.5, 60 * Math.PI / 180, [440, -60]),
+  dual:   camAt([DX / 2, 0, 0.4], 33.5, 60 * Math.PI / 180, [0, -40]),
+};
+const CAMB = { from: null, t0: 0, cur: null };
+function camPose(o) {
+  if (o.kind === 'title') { const a = 0.2 * Math.sin(now() * 0.25), C = [0, 0, 0.3], d = 22, e = 56 * Math.PI / 180; return { p: [C[0] + Math.sin(a) * d * Math.cos(e), d * Math.sin(e), C[2] + Math.cos(a) * d * Math.cos(e)], t: C, up: [0, 1, 0], off: [0, -90] }; }
+  return CAM[o.lay] || CAM.center;
+}
+function mixPose(A, B, k) { const m = (a, b) => a.map((x, i) => lerp(x, b[i], k)); return { p: m(A.p, B.p), t: m(A.t, B.t), up: m(A.up, B.up), off: m(A.off || [0, 0], B.off || [0, 0]) }; }
+function camStepChange(instant) { CAMB.from = instant || !CAMB.cur ? null : CAMB.cur; CAMB.t0 = now(); }
+function camFinish() { CAMB.from = null; }
+function applyCam(pose) {
+  const c = W3.cam; c.position.set(...pose.p); c.up.copy(new THREE.Vector3(...pose.up).normalize()); c.lookAt(...pose.t);
+  const off = pose.off || [0, 0];
+  if (Math.abs(off[0]) + Math.abs(off[1]) > 0.01) c.setViewOffset(1920, 1080, off[0], off[1], 1920, 1080); else c.clearViewOffset();
+  c.updateMatrixWorld();
+}
+function proj3(x, y, z) { const v = new THREE.Vector3(x, y, z).project(W3.cam); return { x: (v.x + 1) / 2 * 1920, y: (1 - v.y) / 2 * 1080 }; }
+const use3D = (o) => W3.on && !!o.d3;
+function render3D(o, BS) {
+  let pose = camPose(o);
+  if (CAMB.from) { const k = prog(now() - CAMB.t0, 0, 1.0, easeIO); if (k >= 1) CAMB.from = null; else pose = mixPose(CAMB.from, pose, k); }
+  CAMB.cur = pose; applyCam(pose);
+  updateBoard3D(W3.B[0], BS[0]); updateBoard3D(W3.B[1], BS[1]);
+  W3.r.render(W3.scene, W3.cam);
+  if (!REC) fpsWatch();
+}
+function fpsWatch() {      // 显卡太慢（3D 画面低于约 20 帧）就自动换成 2D，只检查一次
+  if (W3.fpsChecked || document.visibilityState !== 'visible') return;
+  const t = performance.now();
+  if (W3.frames.length && t - W3.frames[W3.frames.length - 1] > 500) W3.frames = [];
+  W3.frames.push(t);
+  if (W3.frames.length >= 45) {
+    const d = []; for (let i = 1; i < W3.frames.length; i++) d.push(W3.frames[i] - W3.frames[i - 1]);
+    d.sort((a, b) => a - b); const med = d[d.length >> 1];
+    W3.fpsChecked = true;
+    if (med > 50) { W3.on = false; W3.reason = `3D 太卡（约 ${Math.round(1000 / med)} 帧/秒）`; showToast('画面有点卡，已换成 2D（按 D 可以切回 3D）'); }
+  }
+}
+
+// ---------------- 小提示 / 进度 ----------------
+function drawToast(t) {
+  if (!toast) return; const a = 1 - prog(t, toast.t0 + 1.8, 0.4); if (a <= 0) { toast = null; return; }
+  ctx.save(); ctx.globalAlpha = a; ctx.font = fontOf(44, 700); const w = ctx.measureText(toast.text).width + 72;
+  roundRect(960 - w / 2, 950, w, 80, 40); ctx.fillStyle = 'rgba(31,36,48,0.86)'; ctx.fill(); ctx.restore();
+  drawParts([[toast.text, '#FFFFFF']], 960, 991, 44, { alpha: a, weight: 700, role: 'toast' });
+}
+function drawIndicator() {         // 很小、很淡的"第几段 · 第几步"（右下角）
+  const o = stepNow(), k = PH.i - SEC_FIRST[o.sec] + 1, n = lastOfSec(o.sec) - SEC_FIRST[o.sec] + 1;
+  drawParts([[`${o.sec} · ${k}/${n}`, 'rgba(149,154,166,0.55)']], 1900, 1062, 20, { align: 'right', weight: 600, role: 'progress' });
+}
+
+// =====================================================================
+//  每帧
+// =====================================================================
+function render() {
+  const t = now(), o = stepNow(), dt = t - PH.t0;
+  LCUR = curLay();
+  const d3 = use3D(o);
+  glc.style.visibility = d3 ? 'visible' : 'hidden';
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = COL.letterbox; ctx.fillRect(0, 0, cv.width, cv.height);
+  baseTransform();
+  const BS = boardsFor(o, dt);
+  if (d3) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(Math.round(VIEW.ox * VIEW.dpr), Math.round(VIEW.oy * VIEW.dpr), Math.round(1920 * VIEW.s * VIEW.dpr), Math.round(1080 * VIEW.s * VIEW.dpr)); ctx.restore();
+    render3D(o, BS);
+    if (o.lay !== 'side') { const g = ctx.createLinearGradient(0, 0, 0, 230); g.addColorStop(0, 'rgba(250,247,240,0.94)'); g.addColorStop(0.75, 'rgba(250,247,240,0.78)'); g.addColorStop(1, 'rgba(250,247,240,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, 1920, 230); }
+    if (o.lay !== 'dual' && BS[0]) drawNames(BS[0], (v) => { const p = WP(v); return proj3(p.x, TOPY, p.z); }, 1);
+  } else {
+    ctx.drawImage(BGIMG, 0, 0, 1920, 1080);
+    if (o.lay !== 'text') {
+      drawBoard2D(BS[0], LCUR, { names: o.lay !== 'dual' });
+      if (BS[1]) drawBoard2D(BS[1], DUAL2, { names: false });
+    }
+  }
+  if (o.lay === 'side') drawPanel(panelRows(o, dt), o.kind === 'bfs' && o.L === 1 ? prog(dt, 0.4, 0.5) : 1);
+  if (o.kind === 'today') drawToday(dt);
+  drawItems(content(o), dt);
+  drawToast(t); drawIndicator();
+}
+function loop() { if (!REC) render(); requestAnimationFrame(loop); }
+
+// ---------------- 输入（和正课一样） ----------------
+function toggle3D() {
+  if (!W3.ok) { showToast('这台电脑用不了 3D，一直是 2D 画面'); return; }
+  W3.on = !W3.on; W3.fpsChecked = true; showToast(W3.on ? '已切换为 3D 画面' : '已切换为 2D 画面');
+  PH.layFrom = null; CAMB.from = null;
+}
+window.addEventListener('keydown', (e) => {
+  const k = e.key;
+  if (k === ' ' || k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); next(); }
+  else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); prev(); }
+  else if (k === 'Enter') { e.preventDefault(); enter(); }
+  else if (k === 'r' || k === 'R') restart();
+  else if (k === 'd' || k === 'D') toggle3D();
+  else if (k === 'f' || k === 'F') { if (!document.fullscreenElement) { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } else document.exitFullscreen(); }
+  else if (/^[1-9]$/.test(k)) jumpSec(Number(k));
+});
+cv.addEventListener('click', () => { cv.focus(); next(); });
+cv.addEventListener('contextmenu', (e) => { e.preventDefault(); prev(); });
+
+// =====================================================================
+//  给测试 / 录屏用的接口
+// =====================================================================
+function boardDump(b) {
+  if (!b) return null;
+  const st = {};
+  for (let v = 1; v <= N; v++) { const f = b.fill[v].toLowerCase(); st[nm(v)] = f === WHITE.toLowerCase() ? 'un' : f === C1.toLowerCase() || f === C2.toLowerCase() ? 'full' : 'light'; }
+  return {
+    state: st, lit: Object.keys(st).filter((k) => st[k] !== 'un'),
+    tree: b.tree.filter((t) => t.k >= 1 && (t.alpha === undefined || t.alpha > 0.5)).map((t) => nm(t.from) + '-' + nm(t.to)),
+    envs: b.envs.map((e) => (e.free ? '（空中）' : e.at ? nm(e.at) : nm(e.from) + '→' + nm(e.to))),
+    pulses: b.pulses.map((p) => nm(p.v)), rings: b.rings.map((r) => nm(r.v)),
+    flags: Object.keys(b.flags).filter((v) => b.flags[v] > 0.5).map((v) => nm(+v)),
+    edges: b.edgeK.filter((k) => k > 0.99).length, people: Object.values(b.appear).filter((k) => k > 0.99).length,
+  };
+}
+function stepDump() {
+  const o = stepNow(), BS = boardsFor(o, 1e6), lm = labelMix(1e6);
+  const d = { idx: PH.i, sec: o.sec, kind: o.kind, n: o.n, lay: o.lay, texts: content(o).map((it) => partsText(it.p)), board: boardDump(BS[0]), board2: boardDump(BS[1]), labels: lm.v > 0.5 ? 'v' : 'name' };
+  if (o.lay === 'side') d.rows = panelRows(o, 1e6).map((r) => [r.label, r.vs.map(nm)]);
+  return d;
+}
+function exportCheck() {
+  return {
+    people: PEOPLE.map((p) => [p.v, p.name, p.en]), edges: EDGES, start: START,
+    bfs: { order: BFS.order, layers: BFS.layers, parent: BFS.parent },
+    dfs: { seq: DFS.seq, ev: DFS.ev.map((e) => [e.t, e.v, e.t === 'visit' ? e.frm : e.to]), segs: DFS.segs.map((s) => [s.kind, s.a, s.b]), parent: DFS.parent },
+    dup: DUP, steps: STEPS.length, secFirst: SEC_FIRST, plan: STEPS.map((o) => [o.sec, o.kind, o.n, o.lay, !!o.d3]),
+  };
+}
+window.__demo = {
+  setTime(t) { manualT = t; render(); },
+  render,
+  state() { const o = stepNow(); return { idx: PH.i, total: STEPS.length, sec: o.sec, kind: o.kind, n: o.n, dur: stepDur(o), mode: W3.on ? '3d' : '2d', can3d: W3.ok, reason: W3.reason, d3: use3D(o) }; },
+  next, prev, enter, restart, jumpSec, toggle3D, goStep(i) { goStep(i, true); },
+  clientOfStage(x, y) { return { x: VIEW.ox + x * VIEW.s, y: VIEW.oy + y * VIEW.s }; },
+  stepDump, exportCheck,
+  fontDump() { FLOG.list = []; FLOG.on = true; try { render(); } finally { FLOG.on = false; } return FLOG.list; },
+  finishAnim() { PH.t0 = now() - 100; PH.layFrom = null; CAMB.from = null; },
+  isFullscreen() { return !!document.fullscreenElement; },
+  projInfo() {           // 调镜头用：每个台面中心、左右边缘投影到屏幕上的位置；两块台子的四个角
+    if (!W3.on) return null;
+    const out = { nodes: {}, slab: [] }, pad = SLAB_PAD / 100;
+    W3.B.forEach((B, bi) => {
+      for (let v = 1; v <= N; v++) { const p = WP(v), c = proj3(p.x + B.ox, TOPY, p.z), l = proj3(p.x + B.ox - RW, TOPY, p.z), r = proj3(p.x + B.ox + RW, TOPY, p.z), t = proj3(p.x + B.ox, TOPY, p.z - RW), b = proj3(p.x + B.ox, TOPY, p.z + RW); out.nodes[bi + ':' + nm(v)] = { x: Math.round(c.x), y: Math.round(c.y), w: Math.round(r.x - l.x), h: Math.round(b.y - t.y) }; }
+      [[BOUNDS.x0, BOUNDS.y0], [BOUNDS.x1, BOUNDS.y0], [BOUNDS.x0, BOUNDS.y1], [BOUNDS.x1, BOUNDS.y1]].forEach(([x, z]) => { const q = proj3(x / 100 + (x < 0 ? -pad : pad) + B.ox, BY, z / 100 + (z < 0 ? -pad : pad)); out.slab.push([bi, Math.round(q.x), Math.round(q.y)]); });
+    });
+    return out;
+  },
+};
+
+makeBg(); init3D(); resize();
+window.addEventListener('resize', resize);
+LCUR = curLay();
+window.__demoReady = true;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

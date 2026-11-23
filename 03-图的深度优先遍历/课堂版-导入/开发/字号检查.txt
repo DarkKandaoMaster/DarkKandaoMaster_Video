@@ -1,0 +1,681 @@
+规则：所有字 ≥ 44px 且 bold（≥ 700，右下角进度小字除外）；标题 ≥ 72，说明句 ≥ 56，通知顺序方块里的名字 ≥ 56，图上名字 / 顶点名 ≥ 48；不出画面；字不压字。
+结论：全部符合
+
+[2d] 21 步，检查了 275 段字；各类最小字号：cell 56px，desc 56px，label 44px，title 72px，vname 48px
+[3d] 21 步，检查了 275 段字；各类最小字号：cell 56px，desc 56px，label 44px，title 72px，vname 48px
+
+[3d] 第 1 步（1 段 title 0）
+       88px 800  title  一条消息如何传遍全班？
+       20px 700  progress 1 · 1/5
+
+[3d] 第 2 步（1 段 people 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  全班 9 位同学
+       20px 700  progress 1 · 2/5
+
+[3d] 第 3 步（1 段 edges 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  连线 = 好朋友
+       20px 700  progress 1 · 3/5
+
+[3d] 第 4 步（1 段 got 3）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  小红 收到一条通知
+       20px 700  progress 1 · 4/5
+
+[3d] 第 5 步（1 段 ask 4）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  你会怎么传？
+       56px 800  desc   只能传给好朋友
+       20px 700  progress 1 · 5/5
+
+[3d] 第 6 步（2 段 bfs 0）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       44px 700  label  起点
+       56px 800  cell   小红
+       44px 700  label  第 1 层
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小强
+       72px 800  title  方式一：先通知所有好友
+       20px 700  progress 2 · 1/3
+
+[3d] 第 7 步（2 段 bfs 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       44px 700  label  起点
+       56px 800  cell   小红
+       44px 700  label  第 1 层
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小强
+       44px 700  label  第 2 层
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小杰
+       72px 800  title  再通知好友的好友
+       20px 700  progress 2 · 2/3
+
+[3d] 第 8 步（2 段 bfs 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       44px 700  label  起点
+       56px 800  cell   小红
+       44px 700  label  第 1 层
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小强
+       44px 700  label  第 2 层
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小杰
+       44px 700  label  第 3 层
+       56px 800  cell   小丽
+       56px 800  cell   小东
+       72px 800  title  一层层向外扩散
+       20px 700  progress 2 · 3/3
+
+[3d] 第 9 步（3 段 dfs 0）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       72px 800  title  方式二：一路传到底
+       56px 800  desc   小刚 没有新朋友
+       20px 700  progress 3 · 1/6
+
+[3d] 第 10 步（3 段 dfs 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       72px 800  title  回到 小明
+       56px 800  desc   还能传给 小华
+       20px 700  progress 3 · 2/6
+
+[3d] 第 11 步（3 段 dfs 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       72px 800  title  接着一路传到底
+       56px 800  desc   小东 没有新朋友
+       20px 700  progress 3 · 3/6
+
+[3d] 第 12 步（3 段 dfs 3）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       72px 800  title  回到 小杰
+       56px 800  desc   还能传给 小丽
+       20px 700  progress 3 · 4/6
+
+[3d] 第 13 步（3 段 dfs 4）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       56px 800  cell   小丽
+       72px 800  title  接着一路传到底
+       56px 800  desc   小丽 没有新朋友
+       20px 700  progress 3 · 5/6
+
+[3d] 第 14 步（3 段 dfs 5）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       56px 800  cell   小丽
+       72px 800  title  一路退回 小红
+       56px 800  desc   全班都知道了
+       20px 700  progress 3 · 6/6
+
+[3d] 第 15 步（4 段 diff 0）
+       72px 800  title  有什么区别？
+       56px 800  desc   方式一
+       56px 800  desc   方式二
+       20px 700  progress 4 · 1/3
+
+[3d] 第 16 步（4 段 dup 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  只通知一次、不遗漏？
+       56px 800  desc   小丽 收到 2 次
+       20px 700  progress 4 · 2/3
+
+[3d] 第 17 步（4 段 flag 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  通知过就插旗
+       56px 800  desc   不重复、不遗漏
+       20px 700  progress 4 · 3/3
+
+[3d] 第 18 步（5 段 vertex 0）
+       48px 800  vname  v1
+       48px 800  vname  v2
+       48px 800  vname  v3
+       48px 800  vname  v4
+       48px 800  vname  v5
+       48px 800  vname  v6
+       48px 800  vname  v7
+       48px 800  vname  v8
+       48px 800  vname  v9
+       72px 800  title  同学 → 顶点
+       56px 800  desc   好友关系 → 边
+       20px 700  progress 5 · 1/4
+
+[3d] 第 19 步（5 段 trav 1）
+       48px 800  vname  v1
+       48px 800  vname  v2
+       48px 800  vname  v3
+       48px 800  vname  v4
+       48px 800  vname  v5
+       48px 800  vname  v6
+       48px 800  vname  v7
+       48px 800  vname  v8
+       48px 800  vname  v9
+       72px 800  title  图的遍历
+       56px 800  desc   从一个顶点出发，访遍所有顶点
+       20px 700  progress 5 · 2/4
+
+[3d] 第 20 步（5 段 names 2）
+       72px 800  title  两种遍历
+       44px 800  label  方式一
+       64px 800  desc   广度优先 BFS
+       44px 800  label  方式二
+       64px 800  desc   深度优先 DFS
+       20px 700  progress 5 · 3/4
+
+[3d] 第 21 步（5 段 today 3）
+       88px 800  title  今天学：图的遍历
+       56px 800  desc   ①
+       72px 800  title  深度优先遍历
+       56px 800  desc   DFS
+       56px 800  desc   ②
+       72px 800  title  广度优先遍历
+       56px 800  desc   BFS
+       20px 700  progress 5 · 4/4
+
+[2d] 第 1 步（1 段 title 0）
+       88px 800  title  一条消息如何传遍全班？
+       20px 700  progress 1 · 1/5
+
+[2d] 第 2 步（1 段 people 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  全班 9 位同学
+       20px 700  progress 1 · 2/5
+
+[2d] 第 3 步（1 段 edges 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  连线 = 好朋友
+       20px 700  progress 1 · 3/5
+
+[2d] 第 4 步（1 段 got 3）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  小红 收到一条通知
+       20px 700  progress 1 · 4/5
+
+[2d] 第 5 步（1 段 ask 4）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  你会怎么传？
+       56px 800  desc   只能传给好朋友
+       20px 700  progress 1 · 5/5
+
+[2d] 第 6 步（2 段 bfs 0）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       44px 700  label  起点
+       56px 800  cell   小红
+       44px 700  label  第 1 层
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小强
+       72px 800  title  方式一：先通知所有好友
+       20px 700  progress 2 · 1/3
+
+[2d] 第 7 步（2 段 bfs 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       44px 700  label  起点
+       56px 800  cell   小红
+       44px 700  label  第 1 层
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小强
+       44px 700  label  第 2 层
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小杰
+       72px 800  title  再通知好友的好友
+       20px 700  progress 2 · 2/3
+
+[2d] 第 8 步（2 段 bfs 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       44px 700  label  起点
+       56px 800  cell   小红
+       44px 700  label  第 1 层
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小强
+       44px 700  label  第 2 层
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小杰
+       44px 700  label  第 3 层
+       56px 800  cell   小丽
+       56px 800  cell   小东
+       72px 800  title  一层层向外扩散
+       20px 700  progress 2 · 3/3
+
+[2d] 第 9 步（3 段 dfs 0）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       72px 800  title  方式二：一路传到底
+       56px 800  desc   小刚 没有新朋友
+       20px 700  progress 3 · 1/6
+
+[2d] 第 10 步（3 段 dfs 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       72px 800  title  回到 小明
+       56px 800  desc   还能传给 小华
+       20px 700  progress 3 · 2/6
+
+[2d] 第 11 步（3 段 dfs 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       72px 800  title  接着一路传到底
+       56px 800  desc   小东 没有新朋友
+       20px 700  progress 3 · 3/6
+
+[2d] 第 12 步（3 段 dfs 3）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       72px 800  title  回到 小杰
+       56px 800  desc   还能传给 小丽
+       20px 700  progress 3 · 4/6
+
+[2d] 第 13 步（3 段 dfs 4）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       56px 800  cell   小丽
+       72px 800  title  接着一路传到底
+       56px 800  desc   小丽 没有新朋友
+       20px 700  progress 3 · 5/6
+
+[2d] 第 14 步（3 段 dfs 5）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       44px 700  label  通知顺序
+       56px 800  cell   小红
+       56px 800  cell   小明
+       56px 800  cell   小刚
+       56px 800  cell   小华
+       56px 800  cell   小军
+       56px 800  cell   小强
+       56px 800  cell   小杰
+       56px 800  cell   小东
+       56px 800  cell   小丽
+       72px 800  title  一路退回 小红
+       56px 800  desc   全班都知道了
+       20px 700  progress 3 · 6/6
+
+[2d] 第 15 步（4 段 diff 0）
+       72px 800  title  有什么区别？
+       56px 800  desc   方式一
+       56px 800  desc   方式二
+       20px 700  progress 4 · 1/3
+
+[2d] 第 16 步（4 段 dup 1）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  只通知一次、不遗漏？
+       56px 800  desc   小丽 收到 2 次
+       20px 700  progress 4 · 2/3
+
+[2d] 第 17 步（4 段 flag 2）
+       48px 800  vname  小红
+       48px 800  vname  小明
+       48px 800  vname  小刚
+       48px 800  vname  小强
+       48px 800  vname  小华
+       48px 800  vname  小军
+       48px 800  vname  小杰
+       48px 800  vname  小东
+       48px 800  vname  小丽
+       72px 800  title  通知过就插旗
+       56px 800  desc   不重复、不遗漏
+       20px 700  progress 4 · 3/3
+
+[2d] 第 18 步（5 段 vertex 0）
+       48px 800  vname  v1
+       48px 800  vname  v2
+       48px 800  vname  v3
+       48px 800  vname  v4
+       48px 800  vname  v5
+       48px 800  vname  v6
+       48px 800  vname  v7
+       48px 800  vname  v8
+       48px 800  vname  v9
+       72px 800  title  同学 → 顶点
+       56px 800  desc   好友关系 → 边
+       20px 700  progress 5 · 1/4
+
+[2d] 第 19 步（5 段 trav 1）
+       48px 800  vname  v1
+       48px 800  vname  v2
+       48px 800  vname  v3
+       48px 800  vname  v4
+       48px 800  vname  v5
+       48px 800  vname  v6
+       48px 800  vname  v7
+       48px 800  vname  v8
+       48px 800  vname  v9
+       72px 800  title  图的遍历
+       56px 800  desc   从一个顶点出发，访遍所有顶点
+       20px 700  progress 5 · 2/4
+
+[2d] 第 20 步（5 段 names 2）
+       72px 800  title  两种遍历
+       44px 800  label  方式一
+       64px 800  desc   广度优先 BFS
+       44px 800  label  方式二
+       64px 800  desc   深度优先 DFS
+       20px 700  progress 5 · 3/4
+
+[2d] 第 21 步（5 段 today 3）
+       88px 800  title  今天学：图的遍历
+       56px 800  desc   ①
+       72px 800  title  深度优先遍历
+       56px 800  desc   DFS
+       56px 800  desc   ②
+       72px 800  title  广度优先遍历
+       56px 800  desc   BFS
+       20px 700  progress 5 · 4/4
