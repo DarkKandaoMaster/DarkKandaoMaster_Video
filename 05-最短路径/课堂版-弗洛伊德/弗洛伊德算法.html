@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>弗洛伊德算法</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #E9E4DA; overflow: hidden; }
+  canvas { position: absolute; inset: 0; display: block; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="cv" tabindex="0"></canvas>
+<script>const DATA = {"vertices":[[155,359],[737,359],[454,859]],"edges":[[0,1,6,122],[0,2,13,-134],[1,0,10,122],[1,2,4,0],[2,0,5,-134]],"sections":[[["弗洛伊德算法","（Floyd）"],["任意两点","之间的最短路径"],["迪杰斯特拉","只求一个起点出发"],["弗洛伊德","每一对都求出来"]],[["用邻接矩阵存图"],["13 = 0 → 2 的边"],["∞ = 2 → 1 没有边"],["对角线 = 0","自己到自己"]],[["一句话","依次把每个点当中间点"],["一句话","依次把每个点当中间点","去更新最短路径"],["D：最短路径长度","一开始 = 邻接矩阵"],["Path：存前一个点","终点前面那个点"],["对角线：−1","自己到自己不用走"],["有边：填起点","0 → 1 有边，填 0"],["没边：填 −1","2 → 1"]],[["中间点 0","i → 0 → j 更近吗？"],["0 行、0 列不用改","经过 0 到 0，还是原路"],["对角线也不用改"],["只剩 2 格"],["1 → 0 → 2","10 + 13 = 23，不比 4 小"],["2 → 0 → 1","5 + 6 = 11，比 ∞ 小"],["Path 跟着改","看后半段 0 → 1：0"],["前一个点","不一定是中间点"]],[["中间点 1","i → 1 → j 更近吗？"],["1 行、1 列、对角线","都不用改"],["只剩 2 格"],["0 → 1 → 2","6 + 4 = 10，比 13 小"],["Path 跟着改","看后半段 1 → 2：1"],["2 → 1 → 0","11 + 10 = 21，不比 5 小"]],[["中间点 2","i → 2 → j 更近吗？"],["2 行、2 列、对角线","都不用改"],["0 → 2 → 1","10 + 11 = 21，不比 6 小"],["1 → 2 → 0","4 + 5 = 9，比 10 小"],["Path 跟着改","看后半段 2 → 0：2"],["每个点都当过了","→ 结束"]],[["1 到 0 怎么走？","D 里是 9"],["Path[1][0] = 2","0 的前一个点是 2"],["Path[1][2] = 1","2 的前一个点是 1"],["1 → 2 → 0","4 + 5 = 9"],["从终点倒着推","推回起点就是整条路"]],[["小结","依次把每个点当中间点"],["小结","依次把每个点当中间点","i → k → j 更近就改"],["D 存长度","Path 存前一个点"]]]};</script>
+<script>
+'use strict';
+// 沿用最小生成树课堂版的画布、配色和一按一步的操作。
+const COL = {
+  bg: '#FAF7F0', dot: 'rgba(70, 60, 40, 0.085)', letterbox: '#E9E4DA',
+  ink: '#1F2430', secondary: '#555B6B', old: '#767C87', grid: '#D8D0C1',
+  edge: '#777A81', orange: '#E8590C', orangeInk: '#A63D08', blue: '#1C7ED6',
+  green: '#2B8A3E', paleOrange: '#FBE8DA', paleBlue: '#EAF2F9', card: '#FFFDFA',
+};
+const FONT = '"Microsoft YaHei", "微软雅黑", "Segoe UI", sans-serif';
+const NUMBER_FONT = '"Segoe UI", "Microsoft YaHei", sans-serif';
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (x) => 1 - (1 - clamp(x)) ** 3;
+const progress = (t, start, duration) => ease((t - start) / duration);
+const REC = window.__record === true;
+let manualTime = 0;
+const now = () => REC ? manualTime : performance.now() / 1000;
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d', { alpha: false });
+let view;
+function resize() {
+  const w = innerWidth, h = innerHeight, dpr = devicePixelRatio;
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  cv.style.width = w + 'px';
+  cv.style.height = h + 'px';
+  const s = Math.min(w / 1920, h / 1080);
+  view = { s, x: (w - 1920 * s) / 2, y: (h - 1080 * s) / 2, dpr };
+  render();
+}
+const bg = document.createElement('canvas');
+bg.width = 1920;
+bg.height = 1080;
+const paper = bg.getContext('2d');
+paper.fillStyle = COL.bg;
+paper.fillRect(0, 0, 1920, 1080);
+paper.fillStyle = COL.dot;
+paper.beginPath();
+for (let y = 18; y < 1080; y += 36) {
+  for (let x = 18; x < 1920; x += 36) {
+    paper.moveTo(x + 1.4, y);
+    paper.arc(x, y, 1.4, 0, Math.PI * 2);
+  }
+}
+paper.fill();
+
+const V = DATA.vertices.map((p) => ({ x: p[0], y: p[1] }));
+const ids = V.map((_, i) => i);
+const edgeKey = (i, j) => i + '-' + j;
+const edges = DATA.edges.map(([i, j, w, bend]) => ({ i, j, w, bend, key: edgeKey(i, j) }));
+const weight = new Map(edges.map((e) => [e.key, e.w]));
+const grid = (f) => ids.map((i) => ids.map((j) => f(i, j)));
+const copy = (m) => m.map((row) => row.slice());
+const initialD = grid((i, j) => i === j ? 0 : weight.get(edgeKey(i, j)) ?? Infinity);
+const initialP = grid((i, j) => weight.has(edgeKey(i, j)) ? i : -1);
+const pairOrder = ids.flatMap((i) => ids.filter((j) => i !== j).map((j) => [i, j]));
+
+function pathEdges(p, i, j) {
+  if (p[i][j] === -1) return [];
+  const result = [];
+  while (i !== j) {
+    const prev = p[i][j];
+    result.unshift(edgeKey(prev, j));
+    j = prev;
+  }
+  return result;
+}
+function floyd() {
+  const d = copy(initialD), p = copy(initialP);
+  return ids.map((k) => {
+    const beforeD = copy(d), beforeP = copy(p);
+    const tests = pairOrder.filter(([i, j]) => i !== k && j !== k).map(([i, j]) => {
+      const a = d[i][k], b = d[k][j], old = d[i][j], sum = a + b, update = sum < old;
+      const legs = [pathEdges(p, i, k), pathEdges(p, k, j)];
+      if (update) {
+        d[i][j] = sum;
+        p[i][j] = p[k][j];
+      }
+      return { i, j, a, b, old, sum, update, legs };
+    });
+    return { beforeD, beforeP, tests, d: copy(d), p: copy(p) };
+  });
+}
+const rounds = floyd();
+const lastRound = rounds.at(-1);
+const finalCells = rounds.flatMap((r) => r.tests.filter((c) => c.update).map(({ i, j }) => [i, j]));
+
+function makeStep(sec, n, texts) {
+  const s = {
+    sec, n, texts, dur: 1.05, k: null, d: null, p: null, named: false,
+    cross: false, diagonal: null, dBlue: [], pBlue: [], dOrange: [], pOrange: [],
+    candidates: [], oldD: [], oldP: [], change: null, graphEdges: [], nodes: [],
+  };
+  if (sec === 1) {
+    if (n === 0) s.dur = 1.35;
+    if (n === 2) {
+      s.nodes = [0];
+      s.graphEdges = ['0-1', '1-2'];
+    }
+    if (n === 3) s.dur = 2.8;
+  }
+  if (sec === 2 || sec === 3) {
+    s.d = initialD;
+    s.named = sec === 3 && n >= 2;
+  }
+  if (sec === 2) {
+    if (n === 1) { s.dOrange = [[0, 2]]; s.graphEdges = ['0-2']; }
+    if (n === 2) { s.dOrange = [[2, 1]]; s.nodes = [2, 1]; }
+    if (n === 3) s.diagonal = 'D';
+  }
+  if (sec === 3 && n >= 3) {
+    s.p = grid((i, j) => {
+      if (i === j) return n >= 4 ? -1 : null;
+      if (initialP[i][j] !== -1) return n >= 5 ? initialP[i][j] : null;
+      return n >= 6 ? -1 : null;
+    });
+    if (n === 4) s.diagonal = 'Path';
+    if (n === 5) s.dur = 2.4;
+    if (n === 6) { s.nodes = [2, 1]; s.pOrange = [[2, 1]]; }
+  }
+  if (sec >= 4 && sec <= 6) {
+    const k = sec - 4, r = rounds[k], compareAt = [[4, 5], [3, 5], [2, 3]][k];
+    const updateIndex = r.tests.findIndex((t) => t.update);
+    const change = r.tests[updateIndex], dAt = compareAt[updateIndex], pAt = dAt + 1;
+    const cell = [change.i, change.j];
+    const done = sec === 6 && n === 5;
+    Object.assign(s, { k, named: true, d: n >= dAt ? r.d : r.beforeD, p: n >= pAt ? r.p : r.beforeP });
+    s.cross = n >= 1 && !done;
+    s.diagonal = !done && n >= (k === 0 ? 2 : 1) ? 'both' : null;
+    s.nodes = done ? [] : [k];
+    if (!done && n >= dAt) s.oldD = [[...cell, r.beforeD[change.i][change.j]]];
+    if (!done && n >= pAt) s.oldP = [[...cell, r.beforeP[change.i][change.j]]];
+    if (n === dAt || n === pAt) {
+      s.change = { table: n === dAt ? 'D' : 'Path', cell };
+      s.dur = 1.65;
+    }
+    if ((k === 0 && n === 3) || (k === 1 && n === 2)) {
+      s.candidates = r.tests.map(({ i, j }) => [i, j]);
+      s.dur = 1.55;
+    }
+    const comparison = r.tests[compareAt.indexOf(n)];
+    if (comparison) {
+      const { i, j, legs } = comparison;
+      s.dBlue = [[i, k], [k, j]];
+      s.dOrange = [[i, j]];
+      s.legs = legs;
+      s.graphEdges = [...new Set(legs.flat())];
+    }
+    if (n === pAt) {
+      s.pBlue = [[k, change.j]];
+      s.pOrange = [cell];
+      s.graphEdges = change.legs.flat();
+    }
+    if (k === 0 && n === 7) { s.pOrange = [cell]; s.pulsePath = true; s.dur = 1.5; }
+    if (done) s.result = true;
+  }
+  if (sec === 7) {
+    Object.assign(s, { k: 2, named: true, d: lastRound.d, p: lastRound.p, result: true });
+    if (n === 0) s.dOrange = [[1, 0]];
+    if (n === 1) s.pOrange = [[1, 0]];
+    if (n === 2) s.pOrange = [[1, 2]];
+    if (n >= 1) s.graphEdges = n === 1 ? ['2-0'] : pathEdges(lastRound.p, 1, 0);
+  }
+  return s;
+}
+const steps = DATA.sections.flatMap((section, k) => section.map((t, n) => makeStep(k + 1, n, t)));
+const first = DATA.sections.map((_, k) => DATA.sections.slice(0, k).reduce((sum, a) => sum + a.length, 0));
+let index = 0, t0 = now(), leaving = null, sceneChange = false;
+const current = () => steps[index];
+const opening = (s) => s.sec === 1 && s.n === 0;
+function goStep(i, instant = false) {
+  const from = current(), to = steps[i];
+  sceneChange = from.sec !== to.sec || opening(from) !== opening(to);
+  leaving = instant || from === to ? null : from;
+  index = i;
+  t0 = now() - (instant ? 100 : 0);
+}
+function finishAnim() { leaving = null; t0 = now() - 100; }
+function next() {
+  if (now() - t0 < current().dur) { finishAnim(); return; }
+  if (index < steps.length - 1) goStep(index + 1);
+}
+function prev() { if (index > 0) goStep(index - 1, true); }
+function jumpSec(sec) { goStep(first[sec - 1]); }
+function enter() { goStep(first[current().sec - 1] + DATA.sections[current().sec - 1].length - 1); }
+function restart() { jumpSec(current().sec); }
+
+let textLog = null;
+function font(size, numeric = false) {
+  return '700 ' + size + 'px ' + (numeric ? NUMBER_FONT : FONT);
+}
+function words(s, x, y, size, role, o = {}) {
+  ctx.font = font(size, o.numeric);
+  ctx.textAlign = o.align ?? 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = o.color ?? COL.ink;
+  ctx.fillText(s, x, y);
+  if (textLog) {
+    const m = ctx.measureText(s);
+    textLog.push({
+      s, role, size, weight: 700, alpha: ctx.globalAlpha,
+      box: [x - m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent,
+        x + m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent],
+      cell: o.cell,
+    });
+  }
+}
+function circle(p, r, fill, stroke, width) {
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+}
+function line(x1, y1, x2, y2, color, width) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+function inset(a, toward, r) {
+  const dx = toward.x - a.x, dy = toward.y - a.y, length = Math.hypot(dx, dy);
+  return { x: a.x + r * dx / length, y: a.y + r * dy / length };
+}
+function graph(s, dt) {
+  const title = opening(s);
+  const pos = title ? V.map(({ x, y }) => ({ x: x + 514, y: 459 + (y - 359) * 0.86 })) : V;
+  const pairTime = (dt - 0.32) / 0.39;
+  const pulse = s.sec === 1 && s.n === 3 ? pairOrder[Math.floor(pairTime)] : null;
+  const filling = s.sec === 3 && s.n === 5 ? edges[Math.floor((dt - 0.37) / 0.37)] : null;
+  const active = edges.map((e) => {
+    const selected = s.graphEdges.includes(e.key);
+    const delay = s.legs?.[1].includes(e.key) && !s.legs[0].includes(e.key) ? 0.38 : 0.16;
+    const comparison = s.sec >= 4 && s.sec <= 6;
+    const a = selected ? progress(dt, delay, 0.53) : Number(filling?.key === e.key);
+    const color = a > 0.45 ? (comparison ? COL.blue : COL.orange) : COL.edge;
+    return { ...e, a, color };
+  });
+  const labels = [];
+  for (const e of [...active].sort((a, b) => a.a - b.a)) {
+    const u = pos[e.i], v = pos[e.j], dx = v.x - u.x, dy = v.y - u.y, len = Math.hypot(dx, dy);
+    const c = { x: (u.x + v.x) / 2 - dy * e.bend / len, y: (u.y + v.y) / 2 + dx * e.bend / len };
+    const a = inset(u, c, 65), b = inset(v, c, 68), tip = inset(b, c, -1);
+    const tail = inset(tip, c, 33);
+    const tx = tip.x - tail.x, ty = tip.y - tail.y;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.quadraticCurveTo(c.x, c.y, b.x, b.y);
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 4.5 + e.a * 4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(tail.x - ty * 0.43, tail.y + tx * 0.43);
+    ctx.lineTo(tail.x + ty * 0.43, tail.y - tx * 0.43);
+    ctx.closePath();
+    ctx.fillStyle = e.color;
+    ctx.fill();
+    labels.push({ e, p: { x: (a.x + 2 * c.x + b.x) / 4, y: (a.y + 2 * c.y + b.y) / 4 } });
+  }
+  for (const { e, p } of labels) {
+    const fill = e.a > 0.45 ? (e.color === COL.blue ? COL.paleBlue : COL.paleOrange) : COL.bg;
+    const ink = e.color === COL.orange ? COL.orangeInk : (e.color === COL.blue ? '#175B94' : COL.secondary);
+    circle(p, 46, fill, e.color, 2.5 + e.a);
+    words(String(e.w), p.x, p.y + 1, 64, 'weight', { numeric: true, color: ink });
+  }
+  for (const i of ids) {
+    const p = pos[i], middle = s.nodes.includes(i) && s.k === i;
+    let ring = null;
+    if (s.nodes.includes(i)) ring = s.sec === 1 ? COL.green : COL.orange;
+    if (pulse?.includes(i)) {
+      ctx.save();
+      ctx.globalAlpha *= 0.7 * Math.sin(Math.PI * (pairTime % 1));
+      circle(p, 72, null, pulse[0] === i ? COL.blue : COL.orange, 6);
+      ctx.restore();
+    }
+    if (ring) circle(p, 72, null, ring, 5);
+    circle(p, 59, middle ? COL.paleOrange : COL.card, middle ? COL.orange : COL.ink, 5);
+    words(String(i), p.x, p.y + 1, 60, 'vertex', { numeric: true, color: middle ? COL.orangeInk : COL.ink });
+  }
+}
+
+const CW = 140, CH = 155, TOP = 475, DW = 3 * CW, DH = 3 * CH;
+const DX = 909, PX = 1437, AX = 1173;
+const has = (cells, i, j) => cells.some(([r, c]) => r === i && c === j);
+const valueText = (v) => v === Infinity ? '∞' : v === -1 ? '−1' : String(v);
+function matrix(s, name, x, dt, alpha = 1) {
+  const isD = name === 'D', data = isD ? s.d : s.p;
+  if (!data || alpha <= 0) return;
+  const blue = isD ? s.dBlue : s.pBlue, orange = isD ? s.dOrange : s.pOrange;
+  const olds = isD ? s.oldD : s.oldP;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  if (s.named) {
+    ctx.save();
+    if (s.sec === 3 && s.n === 2) ctx.globalAlpha *= progress(dt, 0.24, 0.46);
+    const size = 68, cx = x + DW / 2;
+    ctx.font = font(size);
+    const width = ctx.measureText(name).width;
+    const exponent = '(' + valueText(s.k ?? -1) + ')';
+    ctx.font = font(49, true);
+    const left = cx - (width + 7 + ctx.measureText(exponent).width) / 2;
+    words(name, left, 354, size, 'matrix', { align: 'left' });
+    words(exponent, left + width + 7, 324, 49, 'exponent', { align: 'left', numeric: true });
+    ctx.restore();
+  }
+  ctx.fillStyle = COL.card;
+  ctx.fillRect(x, TOP, DW, DH);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, TOP, DW, DH);
+  ctx.clip();
+  if (s.cross) {
+    ctx.fillStyle = '#F0EDE5';
+    ctx.fillRect(x + s.k * CW, TOP, CW, DH);
+    ctx.fillRect(x, TOP + s.k * CH, DW, CH);
+  }
+  if (s.diagonal === 'both' || s.diagonal === name) {
+    line(x, TOP, x + DW, TOP + DH, '#E3DDD1', 76);
+  }
+  ctx.restore();
+  for (const i of ids) {
+    words(String(i), x - 35, TOP + (i + 0.5) * CH, 60, 'index', { numeric: true, color: COL.secondary });
+    words(String(i), x + (i + 0.5) * CW, TOP - 44, 60, 'index', { numeric: true, color: COL.secondary });
+    for (const j of ids) {
+      const l = x + j * CW, t = TOP + i * CH, cx = l + CW / 2, cy = t + CH / 2;
+      const cell = [i, j], old = olds.find(([r, c]) => r === i && c === j);
+      const live = s.change?.table === name && has([s.change.cell], i, j);
+      const shift = live ? progress(dt, 0.53, 0.58) : Number(Boolean(old));
+      const pulse = has(s.candidates, i, j) || (!isD && s.pulsePath && has(orange, i, j));
+      const focused = has(orange, i, j), operand = has(blue, i, j);
+      const frame = focused || pulse ? COL.orange : operand ? COL.blue : null;
+      if ((s.result && has(finalCells, i, j)) || focused) {
+        ctx.fillStyle = COL.paleOrange;
+        ctx.fillRect(l + 2, t + 2, CW - 4, CH - 4);
+      }
+      if (operand && !s.cross) {
+        ctx.fillStyle = COL.paleBlue;
+        ctx.fillRect(l + 2, t + 2, CW - 4, CH - 4);
+      }
+      ctx.strokeStyle = COL.grid;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(l, t, CW, CH);
+      if (frame) {
+        const p = pulse ? Math.sin(Math.PI * clamp((dt - 0.24) / 1.11)) : 0;
+        ctx.strokeStyle = frame;
+        ctx.lineWidth = 4 + 3 * p;
+        ctx.strokeRect(l + 5 - 2 * p, t + 5 - 2 * p, CW - 10 + 4 * p, CH - 10 + 4 * p);
+      }
+      if (data[i][j] === null) continue;
+      if (!isD && s.sec === 3 && s.n === 5 && i !== j) {
+        const key = edgeKey(i, j), slot = edges.findIndex((e) => e.key === key);
+        if (dt < 0.37 + slot * 0.37) continue;
+      }
+      if (old) {
+        words(valueText(old[2]), cx, cy - 40 * shift, 80, 'old', { numeric: true, color: shift > 0.2 ? COL.old : COL.ink, cell });
+        if (shift > 0.2) {
+          const y = cy - 40 * shift;
+          line(cx - 40, y + 18, cx + 40, y - 18, COL.old, 4);
+        }
+      }
+      if (!old || shift > 0.67) {
+        words(valueText(data[i][j]), cx, cy + (old ? 39 : 0), 80, name, {
+          numeric: true, cell, color: old || focused ? COL.orangeInk : COL.ink,
+        });
+      }
+    }
+  }
+  ctx.restore();
+}
+function titles(s, opacity) {
+  if (opacity <= 0) return;
+  const cover = opening(s), bare = s.sec === 1 || s.sec === 8;
+  const x = cover ? 960 : 856;
+  const top = cover ? 142 : bare ? 385 : 109;
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  s.texts.forEach((text, i) => {
+    const y = i === 0 ? top : top + (cover ? 132 : 115) + (i - 1) * 91;
+    words(text, x, y, i === 0 ? (cover ? 132 : 100) : 76, i === 0 ? 'title' : 'desc', {
+      align: cover ? 'center' : 'left', color: i === 0 ? COL.ink : COL.secondary,
+    });
+  });
+  ctx.restore();
+}
+function scene(s, dt, alpha, heading) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  graph(s, dt);
+  let x = s.named ? DX : AX;
+  if (s.sec === 3 && s.n === 2) x = lerp(AX, DX, progress(dt, 0.07, 0.77));
+  matrix(s, 'D', x, dt, s.sec === 2 && s.n === 0 ? progress(dt, 0.14, 0.66) : 1);
+  matrix(s, 'Path', PX, dt, s.sec === 3 && s.n === 3 ? progress(dt, 0.14, 0.66) : 1);
+  titles(s, heading);
+  words(s.sec + ' · ' + (s.n + 1) + '/' + DATA.sections[s.sec - 1].length,
+    1889, 1048, 20, 'progress', { align: 'right', color: 'rgba(85,91,107,0.59)' });
+  ctx.restore();
+}
+function render() {
+  const { s, x, y, dpr } = view, dt = now() - t0;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = COL.letterbox;
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(s * dpr, 0, 0, s * dpr, x * dpr, y * dpr);
+  ctx.drawImage(bg, 0, 0);
+  if (leaving && dt < 0.2) {
+    if (sceneChange) scene(leaving, 100, 1 - clamp(dt / 0.2), 1);
+    else {
+      scene(current(), dt, 1, 0);
+      titles(leaving, 1 - clamp(dt / 0.16));
+    }
+  } else {
+    const sceneAlpha = leaving && sceneChange ? progress(dt, 0.23, 0.56) : 1;
+    scene(current(), dt, sceneAlpha, progress(dt, leaving ? 0.23 : 0.06, 0.53));
+  }
+}
+function loop() {
+  if (now() - t0 <= current().dur + 0.08) render();
+  requestAnimationFrame(loop);
+}
+window.addEventListener('keydown', (e) => {
+  const k = e.key;
+  if ([' ', 'ArrowRight', 'ArrowDown', 'PageDown'].includes(k)) { e.preventDefault(); next(); }
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); prev(); }
+  else if (k === 'Enter') { e.preventDefault(); enter(); }
+  else if (k === 'r' || k === 'R') restart();
+  else if (k === 'f' || k === 'F') {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  } else if (/^[1-8]$/.test(k)) jumpSec(Number(k));
+  if (!REC) render();
+});
+cv.addEventListener('click', () => { cv.focus(); next(); if (!REC) render(); });
+cv.addEventListener('contextmenu', (e) => { e.preventDefault(); prev(); if (!REC) render(); });
+window.addEventListener('resize', resize);
+
+// Playwright 在录制、截图时用手动时钟；课堂打开直接使用真实时钟。
+window.__demo = {
+  setTime(t) { manualTime = t; render(); },
+  state() { return { index, total: steps.length, sec: current().sec, n: current().n, dur: current().dur }; },
+  finishAnim() { finishAnim(); render(); },
+  goStep(i) { goStep(i, true); render(); },
+  fontDump() {
+    textLog = [];
+    render();
+    const items = textLog;
+    textLog = null;
+    return items;
+  },
+  stepDump() {
+    const s = current();
+    const { k, cross, diagonal, dBlue, dOrange, pBlue, pOrange, candidates, graphEdges, nodes, oldD, oldP } = s;
+    return { k, cross, diagonal, dBlue, dOrange, pBlue, pOrange, candidates, graphEdges, nodes, oldD, oldP };
+  },
+  exportCheck() { return { edges: edges.map(({ i, j, w }) => [i, j, w]), rounds, initialD, initialP }; },
+  viewport() { return view; },
+};
+resize();
+if (!REC) requestAnimationFrame(loop);
+</script>
+</body>
+</html>
