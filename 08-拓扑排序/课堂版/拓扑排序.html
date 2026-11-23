@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>拓扑排序</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #E9E4DA; overflow: hidden; }
+  canvas { display: block; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="cv" tabindex="0"></canvas>
+<script>
+'use strict';
+const GRAPH = {"G1":{"edges":["ae","ab","ac","bc","ed","cd"],"pos":{"a":[148,515],"e":[449,251],"b":[318,806],"c":[641,806],"d":[826,515]},"badges":{"a":[-55,-105],"e":[90,-85],"b":[-98,60],"c":[116,-51],"d":[72,-79]}},"G2":{"edges":["ae","ac","ec","cd","de"],"pos":{"a":[148,515],"e":[444,245],"c":[444,805],"d":[826,515]},"badges":{"a":[-55,-105],"e":[77,-71],"c":[-88,78],"d":[72,-79]}}};
+const COPY = [[["拓扑排序"],["不是比大小","是排先后顺序"],["a → e","a 在 e 前面"],["b → c → d","b 在 d 前面"],["所有点排成一行","谁先谁后不能乱"]],[["有向无环图","有向：才有先后"],["有向无环图","有向：才有先后","无环：后面再看"]],[["入度","= 指向它的箭头数"],["一句话","每次选入度为 0 的点"],["一句话","每次选入度为 0 的点","删掉它和它的出边"]],[["谁的入度是 0？"],["a → 选中"],["删掉 a 和出边"],["e、b 都是 0","→ 选哪个都行"],["先选 e"],["删掉 e 和出边"],["b → 选中"],["删掉 b 和出边"],["c → 选中"],["删掉 c 和出边"],["d → 选中"],["排完了","a e b c d"],["排成一行看看","箭头全朝右"]],[["回到这里","先选 b 呢？"],["选 b，删掉"],["e、c 都是 0","→ 又能二选一"],["先选 e","a b e c d"],["先选 c","a b c e d"],["一共 3 种","拓扑序列可能不唯一"]],[["如果有环呢？"],["e → c → d → e","转了一圈"],["先选 a，删掉"],["入度为 0 的点？","没有了"],["卡住了","排不下去"],["e 在 c 前面？","c 也能到 e"],["排不完 = 有环","→ 能用来判断有环"]],[["小结","每次选入度为 0 的点"],["小结","每次选入度为 0 的点","删掉它和它的出边"],["序列可能不唯一","排不完 = 有环"]]];
+const COL = {
+  bg: '#FAF7F0', dot: 'rgba(70,60,40,0.085)', letterbox: '#E9E4DA', ink: '#1F2430',
+  desc: '#555B6B', progress: '#8B8B87', edge: '#736C60', line: '#DDD4C4',
+  white: '#FFFFFF', orange: '#C64B09', orangeFill: '#FCE0CE',
+  green: '#23773A', greenFill: '#E4F4E5', red: '#BE3030', redFill: '#FBE3E1',
+  paleRed: '#E6B3AE', blue: '#2166B1',
+};
+const FONT = '"Microsoft YaHei", "微软雅黑", "PingFang SC", sans-serif';
+const MONO = 'Consolas, "Microsoft YaHei", monospace';
+const clamp = x => Math.max(0, Math.min(1, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeIO = t => t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+const fade = (t, start, dur) => easeIO(clamp((t - start) / dur));
+const mixPoint = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+const first = {}, steps = [];
+COPY.forEach((section, i) => {
+  first[i + 1] = steps.length;
+  section.forEach((texts, n) => steps.push({sec: i + 1, n: n + 1, texts}));
+});
+const A = 'aebcd', B = 'abecd', C = 'abced';
+const ring = ['ec', 'cd', 'de'];
+
+function shot(o) {
+  const {sec, n} = o;
+  const graph = sec === 7 ? null : sec === 6 ? 'G2' : 'G1';
+  const s = {graph, removed: '', degrees: sec >= 3 && sec <= 6, rows: [], selected: '', edgesHot: [], ties: [], cycle: [], redBadges: false};
+  if (sec === 1) s.edgesHot = n === 3 ? ['ae'] : n === 4 ? ['bc', 'cd'] : [];
+  if (sec === 4) {
+    const picked = [0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 0][n - 1];
+    const deleted = [0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 5, 5, 0][n - 1];
+    s.removed = A.slice(0, deleted);
+    s.rows = n === 13 ? [] : [A.slice(0, picked)];
+    s.selected = [2, 5, 7, 9].includes(n) ? A[picked - 1] : '';
+    s.ties = n === 4 ? ['e', 'b'] : [];
+    if (n === 13) s.degrees = false;
+  }
+  if (sec === 5) {
+    s.removed = ['a', 'ab', 'ab', B, B, B][n - 1];
+    s.rows = [['a'], ['ab'], ['ab'], [B], [B, C], [A, B, C]][n - 1];
+    s.ties = n === 3 ? ['e', 'c'] : [];
+  }
+  if (sec === 6) {
+    s.removed = n >= 3 ? 'a' : '';
+    s.rows = n >= 3 ? ['a'] : [];
+    s.cycle = n >= 2 ? ring : [];
+    s.redBadges = n === 4;
+  }
+  return s;
+}
+const poses = steps.map(shot);
+const canvas = document.getElementById('cv');
+const ctx = canvas.getContext('2d');
+let view, tick = 0, testClock = false, index = 0, start = 0, outgoing = null;
+let audit = null;
+const now = () => testClock ? tick : performance.now() / 1000;
+const step = () => steps[index];
+const isLine = o => o.sec === 4 && o.n === 13;
+const isCover = o => o.sec === 1 && o.n === 1;
+function duration(o) {
+  const {sec, n} = o;
+  if (isLine(o) || sec === 5 && [4, 5].includes(n)) return 2.8;
+  if (sec === 6 && n === 6) return 2.0;
+  if (sec === 4 && [3, 6, 8, 10, 11].includes(n) || sec === 5 && n === 2 || sec === 6 && [3, 4].includes(n)) return 1.5;
+  return 1.1;
+}
+function go(i, instant = false) {
+  outgoing = instant ? null : index;
+  index = i;
+  start = now() - (instant ? 100 : 0);
+}
+function next() {
+  if (now() - start < duration(step())) {
+    outgoing = null;
+    start = now() - 100;
+  } else if (index + 1 < steps.length) go(index + 1);
+}
+function lastOf(sec) {
+  return (first[sec + 1] ?? steps.length) - 1;
+}
+function resize() {
+  const w = innerWidth, h = innerHeight, dpr = devicePixelRatio || 1;
+  const scale = Math.min(w / 1920, h / 1080);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  view = {scale, dpr, x: (w - 1920 * scale) / 2, y: (h - 1080 * scale) / 2};
+}
+const paper = document.createElement('canvas');
+paper.width = 1920;
+paper.height = 1080;
+const bg = paper.getContext('2d');
+bg.fillStyle = COL.bg;
+bg.fillRect(0, 0, 1920, 1080);
+bg.fillStyle = COL.dot;
+for (let y = 18; y < 1080; y += 36) {
+  for (let x = 18; x < 1920; x += 36) {
+    bg.beginPath();
+    bg.arc(x, y, 1.4, 0, 2 * Math.PI);
+    bg.fill();
+  }
+}
+function text(s, x, y, size, role, color = COL.ink, align = 'center') {
+  const weight = role === 'progress' ? 700 : 800;
+  ctx.font = `${weight} ${size}px ${['vertex', 'cell'].includes(role) ? MONO : FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = align;
+  ctx.fillStyle = color;
+  ctx.fillText(s, x, y);
+  if (audit) {
+    const m = ctx.measureText(s);
+    audit.fonts.push({s, role, size, weight, x0: x - m.actualBoundingBoxLeft, x1: x + m.actualBoundingBoxRight,
+      y0: y - m.actualBoundingBoxAscent, y1: y + m.actualBoundingBoxDescent, alpha: ctx.globalAlpha});
+  }
+}
+function circle(x, y, radius, fill, stroke, width) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, 2 * Math.PI);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+}
+const R = 59;
+const straight = (a, b) => {
+  const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return [mixPoint(a, b, (R + 2) / d), mixPoint(a, b, (R + 2) / d),
+    mixPoint(a, b, 1 - (R + 8) / d), mixPoint(a, b, 1 - (R + 8) / d)];
+};
+const rowPos = Object.fromEntries([...A].map((v, i) => [v, [275 + i * 342.5, 680]]));
+const arches = {
+  ae: [-172, -29, -39], ab: [-284, -53, -44], ac: [-406, -78, -48],
+  bc: [138, 38, 35], ed: [295, 56, 49], cd: [-172, -31, -35],
+};
+function arcPoints(edge) {
+  const [h, degA, degB] = arches[edge];
+  const [a, b] = [...edge].map(v => rowPos[v]);
+  const rad = Math.PI / 180;
+  const p = [a[0] + (R + 2) * Math.cos(degA * rad), a[1] + (R + 2) * Math.sin(degA * rad)];
+  const q = [b[0] - (R + 8) * Math.cos(degB * rad), b[1] + (R + 8) * Math.sin(degB * rad)];
+  const dx = (q[0] - p[0]) * 0.24;
+  return [p, [p[0] + dx, a[1] + h], [q[0] - dx, a[1] + h], q];
+}
+function morphEdge(edge, original, a, b, t) {
+  const arch = arcPoints(edge);
+  const [from, c1, c2, to] = original.map((p, i) => mixPoint(p, arch[i], t));
+  const attach = (center, endpoint, control, radius) => {
+    const distance = Math.hypot(endpoint[0] - center[0], endpoint[1] - center[1]);
+    const tip = mixPoint(center, endpoint, radius / distance);
+    return [tip, control.map((x, i) => x + tip[i] - endpoint[i])];
+  };
+  const [p, q] = attach(a, from, c1, R + 2);
+  const [s, r] = attach(b, to, c2, R + 8);
+  return [p, q, r, s];
+}
+function arrow(edge, points, color, hot) {
+  const [a, p, q, b] = points;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = hot ? 8 : 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(...a);
+  ctx.bezierCurveTo(...p, ...q, ...b);
+  ctx.stroke();
+  const tail = Math.hypot(b[0] - q[0], b[1] - q[1]) < 1 ? a : q;
+  const angle = Math.atan2(b[1] - tail[1], b[0] - tail[0]);
+  ctx.beginPath();
+  ctx.moveTo(...b);
+  const wings = [-1, 1].map(side => {
+    const theta = angle + side * 0.52;
+    return [b[0] - 25 * Math.cos(theta), b[1] - 25 * Math.sin(theta)];
+  });
+  for (const wing of wings) ctx.lineTo(...wing);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  if (audit) audit.arrows[edge] = {points, head: [b, ...wings], color: ctx.strokeStyle, width: ctx.lineWidth};
+}
+const BADGE_FLASH_RADIUS = 38, BADGE_FLASH_GROWTH = 10, BADGE_FLASH_STROKE = 5;
+function badge(v, x, y, value, change, red, dt) {
+  const [dx, dy] = v;
+  const flash = Math.sin(Math.PI * clamp(dt));
+  const color = red ? COL.red : value === 0 ? COL.green : COL.desc;
+  const fill = red ? COL.redFill : value === 0 ? COL.greenFill : COL.white;
+  if ((change || red) && flash > 0.01) {
+    ctx.save();
+    ctx.globalAlpha *= flash * 0.65;
+    circle(x + dx, y + dy, BADGE_FLASH_RADIUS + flash * BADGE_FLASH_GROWTH,
+      null, red ? COL.red : COL.orange, BADGE_FLASH_STROKE);
+    ctx.restore();
+  }
+  circle(x + dx, y + dy, 37, fill, change && flash > 0.35 && value !== 0 ? COL.orange : color, 3);
+  text(String(value), x + dx, y + dy + 1, 60, 'degree', color);
+}
+function drawGraph(s, {alpha = 1, before = null, remove = 1, morph = 0, pulse = 1, flash = 1,
+  cycleTime = null, cover = false, badgeAlpha = 1} = {}) {
+  if (!s.graph || alpha <= 0.001) return;
+  const g = GRAPH[s.graph], visible = v => !s.removed.includes(v);
+  const wasVisible = v => before && !before.removed.includes(v);
+  const opacity = v => visible(v) ? 1 : wasVisible(v) ? 1 - remove : 0;
+  const indegree = (v, available) => g.edges.filter(([u, w]) => w === v && available(u) && available(w)).length;
+  const base = v => cover ? [g.pos[v][0] * 1.17 + 390, g.pos[v][1] * 0.80 + 223] : g.pos[v];
+  const pos = v => morph ? mixPoint(base(v), rowPos[v], morph) : base(v);
+  // 点经过别的边时收起边，避免在移动中看错端点。
+  const edgeAlpha = 1 - fade(morph, 0.03, 0.24) + fade(morph, 0.74, 0.25);
+  for (const edge of g.edges) {
+    const [u, v] = edge;
+    const a = Math.min(opacity(u), opacity(v)) * edgeAlpha;
+    if (a <= 0.001) continue;
+    const original = straight(base(u), base(v));
+    const points = morph ? morphEdge(edge, original, pos(u), pos(v), morph) : original;
+    const hot = s.edgesHot.includes(edge), onCycle = s.cycle.includes(edge);
+    let color = hot ? COL.orange : onCycle ? COL.red : COL.edge;
+    let thick = hot || onCycle;
+    if (onCycle && cycleTime !== null) {
+      const forward = edge === 'ec';
+      thick = cycleTime >= (forward ? 0.16 : 0.96);
+      color = thick ? (forward ? COL.orange : COL.blue) : COL.paleRed;
+    }
+    ctx.save();
+    ctx.globalAlpha *= a * alpha;
+    arrow(edge, points, color, thick);
+    ctx.restore();
+    if (audit) {
+      audit.edges.push(edge);
+      if (hot) audit.focus.edges.push(edge);
+      if (onCycle) audit.focus.cycle.push(edge);
+    }
+  }
+  for (const v of Object.keys(g.pos)) {
+    const a = opacity(v);
+    if (a <= 0.001) continue;
+    const [x, y] = pos(v);
+    ctx.save();
+    ctx.globalAlpha *= a * alpha;
+    const chosen = s.selected === v || (!visible(v) && before?.selected === v);
+    const onCycle = s.cycle.some(e => e.includes(v));
+    const stroke = chosen ? COL.orange : onCycle ? COL.red : COL.ink;
+    const fill = chosen ? COL.orangeFill : onCycle ? COL.redFill : COL.white;
+    if (s.ties.includes(v)) {
+      const p = Math.sin(Math.PI * clamp(pulse));
+      circle(x, y, 69 + 10 * p, null, COL.green, 4 + p * 4);
+    }
+    circle(x, y, R, fill, stroke, chosen || onCycle ? 6 : 4);
+    text(v, x, y + 1, 60, 'vertex', stroke);
+    if (audit) {
+      audit.vertices.push(v);
+      if (chosen) audit.focus.selected.push(v);
+      if (s.ties.includes(v)) audit.focus.ties.push(v);
+    }
+    if (s.degrees && badgeAlpha > 0.001) {
+      const old = before && wasVisible(v) ? indegree(v, wasVisible) : indegree(v, visible);
+      const value = visible(v) && remove >= 0.43 ? indegree(v, visible) : old;
+      ctx.globalAlpha *= badgeAlpha;
+      badge(g.badges[v], x, y, value, old !== value, s.redBadges, flash);
+      if (audit) {
+        audit.degrees[v] = value;
+        const [dx, dy] = g.badges[v];
+        audit.badges[v] = {center: [x + dx, y + dy],
+          radius: BADGE_FLASH_RADIUS + BADGE_FLASH_GROWTH + BADGE_FLASH_STROKE / 2};
+        if (s.redBadges) audit.focus.redBadges.push(v);
+      }
+    }
+    ctx.restore();
+  }
+}
+function drawRows(rows, slots, alpha, {added = null, reveal = 1, shift = 0} = {}) {
+  if (!rows.length || alpha <= 0.001) return;
+  const size = 118, gap = 16, width = slots * size + (slots - 1) * gap;
+  rows.forEach((row, r) => {
+    const y = 590 + (r + (r === 0 ? 0 : shift)) * 137;
+    const rowAlpha = r === 0 && shift ? clamp(1 + 8 * shift) : 1;
+    ctx.save();
+    ctx.globalAlpha *= alpha * rowAlpha;
+    const cells = [];
+    for (let i = 0; i < slots; i++) {
+      const x = 1440 - width / 2 + (size + gap) * i;
+      const v = row[i] || '';
+      const k = added?.[0] === r && added[1] === i ? reveal : 1;
+      ctx.beginPath();
+      ctx.roundRect(x, y, size, size, 12);
+      ctx.fillStyle = v && k > 0.35 ? COL.orangeFill : COL.white;
+      ctx.fill();
+      ctx.strokeStyle = v && k > 0.35 ? COL.orange : COL.line;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      if (v && k > 0.001) {
+        ctx.save();
+        ctx.globalAlpha *= k;
+        text(v, x + size / 2, y + size / 2 + (1 - k) * 14, 88, 'cell', COL.orange);
+        ctx.restore();
+      }
+      cells.push(v);
+    }
+    if (audit) audit.rows.push(cells);
+    ctx.restore();
+  });
+}
+function caption(o, dt, previous) {
+  const center = isCover(o) || isLine(o) || o.sec === 7;
+  const x = center ? 960 : 1440;
+  const top = isCover(o) ? 177 : isLine(o) ? 171 : o.sec === 7 ? 396 : 328;
+  o.texts.forEach((line, i) => {
+    const same = previous?.sec === o.sec && !isCover(previous) && !isLine(o) && previous.texts[i] === line;
+    const delay = o.sec === 6 && o.n === 6 && i > 0 ? 0.77
+      : previous && previous.sec !== o.sec && o.n === 1 && [5, 6, 7].includes(o.sec) ? 0.34 : 0.05;
+    const a = same ? 1 : fade(dt, delay, 0.54);
+    if (a < 0.001) return;
+    ctx.save();
+    ctx.globalAlpha *= a;
+    text(line, x, top + (i ? 124 + (i - 1) * 94 : 0) + 14 * (1 - a),
+      i ? 76 : isCover(o) ? 132 : 100, i ? 'desc' : 'title', i ? COL.desc : COL.ink);
+    ctx.restore();
+  });
+}
+function drawScene(o, s, dt) {
+  const {sec, n} = o;
+  const prev = outgoing === null ? null : steps[outgoing];
+  const sequential = outgoing === index - 1;
+  const changedScene = prev && prev.sec !== sec && !(sequential && [2, 3, 4].includes(sec));
+  const alpha = changedScene ? fade(dt, 0.34, 0.60) : 1;
+  if (changedScene && dt < 0.34) {
+    const old = poses[outgoing], a = 1 - fade(dt, 0, 0.34);
+    ctx.save();
+    ctx.globalAlpha = a;
+    drawSimple(prev, old, 100);
+    caption(prev, 100);
+    ctx.restore();
+    return;
+  }
+  if (isCover(o)) {
+    drawSimple(o, s, dt, alpha);
+  } else if (isLine(o)) {
+    drawGraph(s, {alpha: fade(dt, 0.20, 0.64), morph: fade(dt, 0.83, 1.54)});
+    if (sequential) drawRows([A], 5, 1 - fade(dt, 0, 0.38));
+  } else if (sec === 5 && n === 4 && dt < 2.53) {
+    const j = Math.max(0, Math.min(2, Math.floor((dt - 0.13) / 0.79)));
+    const local = dt - 0.13 - 0.79 * j;
+    const before = {...s, removed: B.slice(0, j + 2), selected: B[j + 2]};
+    const remove = fade(local, 0.29, 0.43);
+    drawGraph({...s, removed: B.slice(0, j + 3), selected: remove < 0.01 ? B[j + 2] : ''},
+      {before, remove, flash: clamp((local - 0.42) / 0.35)});
+    drawRows([B.slice(0, j + 2 + (local >= 0.06 ? 1 : 0))], 5, 1,
+      {added: [0, j + 2], reveal: fade(local, 0.06, 0.30)});
+  } else if (sec === 5 && n === 5 && dt < 2.65) {
+    const count = Math.min(5, Math.max(0, Math.floor((dt - 0.20) / 0.43) + 1));
+    const reveal = fade(dt, 0.20 + (count - 1) * 0.43, 0.35);
+    drawRows([B, C.slice(0, count)], 5, 1, {added: [1, count - 1], reveal});
+  } else {
+    const prior = sequential ? poses[outgoing] : null;
+    const removing = !changedScene && prior?.graph === s.graph && s.graph && s.removed.length > prior.removed.length;
+    const combined = removing && (sec === 5 || sec === 6 || n === 11);
+    const before = removing ? {...prior, selected: combined ? s.removed.at(-1) : prior.selected} : null;
+    const remove = removing ? fade(dt, combined ? 0.38 : 0.10, 0.82) : 1;
+    const active = combined && dt < 0.38 ? before.selected : s.selected;
+    const cycleTime = sec === 6 && n === 6 ? dt : null;
+    const graphAlpha = sec === 1 && n === 2 && sequential ? fade(dt, 0.30, 0.55) : alpha;
+    if (sec === 1 && n === 2 && sequential && dt < 0.30) drawSimple(prev, poses[outgoing], 100, 1 - fade(dt, 0, 0.30));
+    const painted = {...s, selected: active};
+    drawGraph(painted, {alpha: graphAlpha, before, remove, pulse: dt / 0.97,
+      flash: clamp((dt - (combined ? 0.70 : removing ? 0.45 : 0.10)) / 0.68), cycleTime,
+      badgeAlpha: sec === 3 && n === 1 ? fade(dt, 0.13, 0.64) : 1});
+    const row = s.rows[0] || '';
+    const add = prior && s.rows.length === 1 && row.length > (prior.rows[0]?.length ?? 0);
+    const slide = sec === 5 && n === 6 && sequential ? fade(dt, 0.07, 0.73) - 1 : 0;
+    drawRows(s.rows, sec === 6 ? 4 : 5, alpha * (s.rows.length && prior && !prior.rows.length ? fade(dt, 0.14, 0.52) : 1),
+      {added: add ? [0, row.length - 1] : null, reveal: fade(dt, 0.18, 0.57), shift: slide});
+  }
+  caption(o, dt, prev);
+}
+function drawSimple(o, s, dt, alpha = 1) {
+  if (isCover(o)) {
+    drawGraph(s, {alpha: alpha * fade(dt, 0.18, 0.68), cover: true});
+  } else {
+    drawGraph(s, {alpha, morph: isLine(o) ? 1 : 0});
+    drawRows(s.rows, o.sec === 6 ? 4 : 5, alpha);
+  }
+}
+function render() {
+  const {dpr, scale, x, y} = view;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = COL.letterbox;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * x, dpr * y);
+  ctx.drawImage(paper, 0, 0);
+  const o = step();
+  drawScene(o, poses[index], now() - start);
+  text(`${o.sec} · ${o.n}/${COPY[o.sec - 1].length}`, 1875, 1036, 20, 'progress', COL.progress, 'right');
+}
+function loop() {
+  if (!testClock) render();
+  requestAnimationFrame(loop);
+}
+window.addEventListener('keydown', e => {
+  const k = e.key;
+  if ([' ', 'ArrowRight', 'ArrowDown', 'PageDown'].includes(k)) {
+    e.preventDefault(); next();
+  } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) {
+    e.preventDefault(); if (index > 0) go(index - 1, true);
+  } else if (k === 'Enter') {
+    e.preventDefault(); go(lastOf(step().sec));
+  } else if (k.toLowerCase() === 'r') {
+    go(first[step().sec]);
+  } else if (k.toLowerCase() === 'f') {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  } else if (/^[1-7]$/.test(k)) go(first[k]);
+});
+canvas.addEventListener('click', () => { canvas.focus(); next(); });
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); if (index > 0) go(index - 1, true); });
+
+// 与先例一样，截图和录屏用手动时钟。由脚本接口启用。
+window.__demo = {
+  useClock() { testClock = true; tick = 0; go(0); render(); },
+  setTime(t) { tick = t; render(); },
+  goStep(i) { go(i, true); render(); },
+  finishAnim() { go(index, true); render(); },
+  state() { return {idx: index, total: steps.length, sec: step().sec, n: step().n, dur: duration(step()), done: now() - start >= duration(step())}; },
+  clientOfStage(x, y) { return {x: view.x + x * view.scale, y: view.y + y * view.scale}; },
+  dump() {
+    const data = {vertices: [], edges: [], degrees: {}, rows: [], fonts: [], arrows: {}, badges: {},
+      focus: {edges: [], cycle: [], selected: [], ties: [], redBadges: []}};
+    audit = data;
+    try { render(); } finally { audit = null; }
+    return data;
+  },
+};
+resize();
+start = now();
+window.addEventListener('resize', resize);
+window.__demoReady = true;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
