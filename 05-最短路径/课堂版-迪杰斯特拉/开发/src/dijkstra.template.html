@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>迪杰斯特拉算法</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #E9E4DA; overflow: hidden; }
+  canvas { position: absolute; left: 0; top: 0; display: block; outline: none; }
+  #gl { pointer-events: none; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="cv" tabindex="0"></canvas>
+<script>/*THREE*/</script>
+<script>const DATA = /*DATA*/null;</script>
+<script>
+'use strict';
+
+const COL = {
+  bg: '#FAF7F0', dot: 'rgba(70, 60, 40, 0.085)', ink: '#1F2430', ink2: '#555B6B',
+  ink3: '#777D8A', edge: '#CFC8BA', card: '#FFFFFF', cardLine: '#E5DED0',
+  bad: '#E03131', orange: '#E8590C', blue: '#1C7ED6', green: '#2B8A3E',
+  letterbox: '#E9E4DA', slab: '#EFE6D5', road: '#A69D8E', pad: '#E7DFCF',
+};
+const FONT_SANS = '"Microsoft YaHei", "微软雅黑", sans-serif';
+const QS = new URLSearchParams(location.search);
+const REC = window.__classroomCapture === true;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeIO = (t) => t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+const easeOut = (t) => 1 - (1 - t) ** 3;
+const easeBack = (t) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2;
+const prog = (t, start, dur, ease = clamp01) => ease(clamp01((t - start) / dur));
+const pmix = (a, b, k) => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
+function mixHex(a, b, t) {
+  return '#' + [1, 3, 5].map((i) => Math.round(lerp(
+    parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), t
+  )).toString(16).padStart(2, '0')).join('');
+}
+const tint = (c, k = 0.18) => mixHex('#FFFFFF', c, k);
+const deep = (c, k = 0.22) => mixHex(c, '#000000', k);
+let manualT = 0;
+const now = () => REC ? manualT : performance.now() / 1000;
+
+const cv = document.getElementById('cv');
+const glc = document.getElementById('gl');
+const ctx = cv.getContext('2d');
+let VIEW = { s: 1, ox: 0, oy: 0, dpr: 1 };
+function resize() {
+  const w = innerWidth, h = innerHeight, dpr = devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const s = Math.min(w / 1920, h / 1080);
+  VIEW = { s, ox: (w - 1920 * s) / 2, oy: (h - 1080 * s) / 2, dpr };
+  glc.style.left = VIEW.ox + 'px'; glc.style.top = VIEW.oy + 'px';
+  glc.style.width = 1920 * s + 'px'; glc.style.height = 1080 * s + 'px';
+  if (W3.ok) W3.r.setSize(Math.round(1920 * s * Math.min(dpr, 1.5)), Math.round(1080 * s * Math.min(dpr, 1.5)), false);
+}
+function makeBg() {
+  const c = document.createElement('canvas');
+  c.width = 1920; c.height = 1080;
+  const g = c.getContext('2d');
+  g.fillStyle = COL.bg; g.fillRect(0, 0, 1920, 1080); g.fillStyle = COL.dot;
+  for (let y = 18; y < 1080; y += 36) for (let x = 18; x < 1920; x += 36) {
+    g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill();
+  }
+  return c;
+}
+const BGIMG = makeBg();
+
+const POS = DATA.graph.positions;
+const G = {
+  ...DATA.graph,
+  edges: DATA.graph.edges.map(([a, b, w, badge = 0.5]) => ({ a, b, w, badge, id: a + b })),
+};
+const TARGETS = G.vertices.filter((v) => v !== G.start);
+const OUT = Object.fromEntries(G.vertices.map((v) => [v, G.edges.filter((e) => e.a === v)]));
+
+// 每轮只松弛上一个刚定下的顶点的出边，再从未定下的顶点中取最小值。
+function runDijkstra() {
+  const dist = Object.fromEntries(G.vertices.map((v) => [v, v === G.start ? 0 : Infinity]));
+  const via = {}, order = [G.start], rounds = [];
+  while (order.length < G.vertices.length) {
+    const from = order.at(-1), before = { ...dist }, settled = [...order];
+    const changes = {};
+    for (const e of OUT[from]) {
+      const candidate = dist[from] + e.w;
+      const status = settled.includes(e.b) ? 'skip' : candidate < dist[e.b] ? 'update' : 'reject';
+      changes[e.id] = { v: e.b, candidate, status };
+      if (status === 'update') {
+        dist[e.b] = candidate;
+        via[e.b] = from;
+      }
+    }
+    const pending = TARGETS.filter((v) => !settled.includes(v));
+    const best = Math.min(...pending.map((v) => dist[v]));
+    const ties = pending.filter((v) => dist[v] === best);
+    const pick = ties[0];
+    rounds.push({ from, before, settled, changes, dist: { ...dist }, pick, ties, via: via[pick] });
+    order.push(pick);
+  }
+  return { rounds, order, dist, via };
+}
+const RUN = runDijkstra();
+const blankRow = () => TARGETS.map(() => ({ value: null }));
+const BASE = {
+  start: false, cover: false, dim: false, erased: false, lit: [], tree: [],
+  active: [], rejected: [], path: [], vertexPulse: null, cellPulse: null, viaFocus: [], flash: false,
+  table: false, row: null, rows: TARGETS.map(blankRow),
+};
+const BASE_START = { ...BASE, start: true };
+const SEC_FIRST = {};
+
+function buildSteps(sections) {
+  let working, round = -1;
+  return sections.flatMap((section, si) => section.map((step, n) => {
+    const sec = si + 1, o = { ...step, sec, n, kind: ['open', 'rule', 'table', 'round', 'path', 'end'][si] };
+    o.city = step.show === 'city' || step.show === 'flatten';
+    let S = sec <= 3
+      ? { ...BASE, cover: step.show === 'cover', start: (sec === 1 && n === 4) || sec === 2 || sec === 3, table: step.show === 'table' }
+      : structuredClone(working || { ...BASE, dim: true, table: true, lit: [G.start] });
+    if (sec === 4) {
+      S.rejected = [];
+      S.vertexPulse = null;
+      if (step.action === 'round') {
+        const r = RUN.rounds[++round];
+        S.row = round;
+        S.active = OUT[r.from].map((e) => e.id);
+        S.rows[round] = TARGETS.map((v) => ({ value: round > 0 && !r.settled.includes(v) ? shown(r.before[v]) : null }));
+      }
+      const r = RUN.rounds[round], row = S.rows[round];
+      if (step.action === 'update') {
+        for (const id of step.edges) {
+          const { v, candidate } = r.changes[id];
+          row[TARGETS.indexOf(v)] = { value: candidate, changed: true };
+        }
+      }
+      if (step.action === 'unreachable') {
+        for (const cell of row) if (cell.value === null) Object.assign(cell, { value: '∞', changed: true });
+      }
+      if (step.action === 'reject') S.rejected = step.edges;
+      if (step.action === 'skip') S.active = S.active.filter((id) => !step.edges.includes(id));
+      if (step.action === 'noEdges') S.vertexPulse = r.from;
+      if (step.action === 'pick') {
+        Object.assign(row[TARGETS.indexOf(r.pick)], { pick: true, via: r.via });
+        S.lit.push(r.pick);
+        S.tree.push(r.via + r.pick);
+      }
+      if (step.action === 'done') {
+        S.erased = true;
+        S.row = null;
+        S.active = [];
+      }
+      working = S;
+    } else if (sec === 5) {
+      S.erased = false;
+      S.tree = [];
+      if (step.trace) {
+        const [count, target] = step.trace;
+        let v = target;
+        for (let j = 0; j < count; j++) {
+          S.viaFocus.push(v);
+          S.path.unshift(RUN.via[v] + v);
+          v = RUN.via[v];
+        }
+        S.cellPulse = v === G.start ? null : v;
+      }
+      if (step.path) {
+        for (let v = step.path; v !== G.start; v = RUN.via[v]) S.path.unshift(RUN.via[v] + v);
+      }
+      const target = step.trace ? step.trace[1] : step.path;
+      S.lit = [...new Set([G.start, target, ...S.path.map((id) => id[0])])];
+    } else if (sec === 6) {
+      S.flash = step.show === 'flash';
+    }
+    return { ...o, state: S };
+  }));
+}
+const shown = (n) => Number.isFinite(n) ? n : '∞';
+const STEPS = buildSteps(DATA.steps);
+STEPS.forEach((o, i) => { if (o.n === 0) SEC_FIRST[o.sec] = i; });
+const PH = { i: 0, t0: -100, from: null, priorText: [] };
+const stepNow = () => STEPS[PH.i];
+const lastOfSec = (sec) => SEC_FIRST[sec] + DATA.steps[sec - 1].length - 1;
+function stepDur(o) {
+  if (o.city) return [0, 2.2, 2.0, 1.55, 2.6][o.n];
+  if (o.state.flash || o.state.cellPulse || o.state.vertexPulse) return 1.45;
+  if (o.action === 'done') return 1.25;
+  return 0.85;
+}
+function goStep(i, instant = false) {
+  PH.priorText = !instant && i === PH.i + 1 && STEPS[i].sec === stepNow().sec ? stepNow().text : [];
+  PH.from = instant ? null : stepNow().state;
+  PH.i = i;
+  PH.t0 = now() - (instant ? 100 : 0);
+}
+function finishAnim() { PH.t0 = now() - 100; PH.from = null; }
+function next() {
+  if (now() - PH.t0 < stepDur(stepNow())) { finishAnim(); return; }
+  if (PH.i < STEPS.length - 1) goStep(PH.i + 1);
+}
+function prev() { if (PH.i > 0) goStep(PH.i - 1, true); }
+function jumpSec(sec) { goStep(SEC_FIRST[sec]); }
+function enter() { goStep(lastOfSec(stepNow().sec)); }
+function restart() { jumpSec(stepNow().sec); }
+let toast = null;
+function showToast(text) { toast = { text, t0: now() }; }
+
+// Canvas 文字和字号记录使用同一处绘制函数。
+const FLOG = { on: false, list: [] };
+const fontOf = (size, weight) => `${weight} ${size}px ${FONT_SANS}`;
+function drawParts(parts, x, y, size, o = {}) {
+  const runs = typeof parts === 'string' ? [[parts, o.color || COL.ink]] : parts;
+  const weight = o.weight || 800, alpha = o.alpha ?? 1;
+  if (alpha <= 0.001) return;
+  ctx.save(); ctx.globalAlpha *= alpha;
+  ctx.font = fontOf(size, weight);
+  ctx.textBaseline = 'middle';
+  const widths = runs.map(([s]) => ctx.measureText(s).width);
+  const w = widths.reduce((total, width) => total + width, 0);
+  const x0 = o.align === 'left' ? x : o.align === 'right' ? x - w : x - w / 2;
+  if (FLOG.on) FLOG.list.push({
+    s: runs.map(([s]) => s).join(''), size, weight, role: o.role || 'text',
+    x: Math.round(x0), y: Math.round(y), w: Math.round(w), h: size, alpha: ctx.globalAlpha,
+  });
+  for (const pass of o.halo ? [o.halo, 0] : [0]) {
+    let xx = x0;
+    runs.forEach(([s, color], i) => {
+      if (pass) {
+        ctx.lineJoin = 'round'; ctx.lineWidth = pass; ctx.strokeStyle = COL.bg; ctx.strokeText(s, xx, y);
+      } else {
+        ctx.fillStyle = color; ctx.fillText(s, xx, y);
+      }
+      xx += widths[i];
+    });
+  }
+  ctx.restore();
+}
+function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function line(a, b, w, color, alpha, dash) {
+  ctx.save(); ctx.globalAlpha *= alpha; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.lineWidth = w;
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore();
+}
+function arrow(a, b, width, color, alpha, dash) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (length < 2 || alpha <= 0.001) return;
+  const k = Math.min(27 + width / 2, length * 0.36) / length;
+  const dx = (b.x - a.x) * k, dy = (b.y - a.y) * k;
+  const base = { x: b.x - dx, y: b.y - dy };
+  line(a, base, width, color, alpha, dash);
+  ctx.save(); ctx.globalAlpha *= alpha; ctx.fillStyle = color; ctx.beginPath();
+  ctx.moveTo(b.x, b.y); ctx.lineTo(base.x - dy * 0.49, base.y + dx * 0.49);
+  ctx.lineTo(base.x + dy * 0.49, base.y - dx * 0.49); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function circle(p, r, fill, stroke, width) {
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.lineWidth = width; ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+function drawPill(p, w, size, color, alpha, o = {}) {
+  if (alpha <= 0.001) return;
+  ctx.save(); ctx.globalAlpha *= alpha;
+  circle(p, size * 0.62, o.fill || COL.bg, o.ring || color, o.lw || 3);
+  drawParts(String(w), p.x, p.y + size * 0.03, size, { color: o.text || color, role: 'weight' });
+  ctx.restore();
+}
+function pulseRing(p, r, color, alpha) {
+  const k = ((now() - PH.t0) % 1.4) / 1.4;
+  ctx.save(); ctx.globalAlpha *= alpha * (1 - k);
+  circle(p, r + 7 + 28 * k, null, color, 7 - 4 * k); ctx.restore();
+}
+
+const R = 57;
+const COVER_POS = Object.fromEntries(G.vertices.map((v) => [v, {
+  x: 960 + (POS[v].x - 482.5) * 1.61, y: 663 + (POS[v].y - 535) * 0.82,
+}]));
+function edgeStyle(S, id) {
+  if (S.path.includes(id)) return { c: COL.orange, a: 1, w: 11 };
+  if (S.tree.includes(id)) return { c: COL.orange, a: 1, w: 8 };
+  if (S.rejected.includes(id)) return { c: COL.bad, a: 1, w: 5, dash: [15, 12] };
+  if (S.active.includes(id)) return { c: '#333B4B', a: 1, w: 6 };
+  return { c: S.dim ? COL.edge : '#777682', a: S.erased ? 0 : S.dim ? 0.53 : 1, w: 5 };
+}
+function drawGraph(S, dt, opacity = 1) {
+  const P = S.cover ? COVER_POS : POS;
+  const blend = PH.from && S === stepNow().state ? prog(dt, 0.02, 0.65, easeIO) : 1;
+  const edges = G.edges.map((e) => {
+    const A = P[e.a], B = P[e.b], d = Math.hypot(B.x - A.x, B.y - A.y);
+    const cur = edgeStyle(S, e.id);
+    const old = PH.from && blend < 1 && (stepNow().sec !== 5 || cur.a === 1)
+      ? edgeStyle(PH.from, e.id) : cur;
+    return { e, A, B, d, c: mixHex(old.c, cur.c, blend), a: opacity * lerp(old.a, cur.a, blend),
+      w: lerp(old.w, cur.w, blend), dash: cur.dash, weight: pmix(A, B, e.badge) };
+  });
+  // 淡边先画，让当前出边和最短路径边在交点处保持清楚。
+  edges.sort((u, v) => u.a - v.a || u.w - v.w);
+  const crossVisible = edges.find(({ e }) => e.id === 'cf').a > 0.01;
+  const crossY = lerp(P.c.y, P.f.y, (P.d.x - P.c.x) / (P.f.x - P.c.x));
+  for (const { e, A, B, d, c, a, w, dash } of edges) {
+    if (a <= 0.001) continue;
+    const start = pmix(A, B, (R + 2) / d), end = pmix(A, B, 1 - (R + (e.id === 'ef' ? 17 : 5)) / d);
+    const inBadge = pmix(A, B, e.badge - 39 / d), outBadge = pmix(A, B, e.badge + 39 / d);
+    line(start, inBadge, w, c, a, dash);
+    if (e.id === 'de' && crossVisible) {
+      line(outBadge, { x: A.x, y: crossY - 13 }, w, c, a);
+      arrow({ x: A.x, y: crossY + 13 }, end, w, c, a);
+    } else {
+      arrow(outBadge, end, w, c, a, dash);
+    }
+  }
+  for (const { e, A, B, c, a, w, dash, weight } of edges) {
+    const text = w < 5.5 && S.dim && !dash ? '#68626B' : deep(c, 0.17);
+    drawPill(weight, e.w, 64, text, a, { ring: c });
+    if (dash) {
+      const p = pmix(A, B, 0.77), dx = 12, dy = 12;
+      line({ x: p.x - dx, y: p.y - dy }, { x: p.x + dx, y: p.y + dy }, 7, COL.bad, a);
+      line({ x: p.x - dx, y: p.y + dy }, { x: p.x + dx, y: p.y - dy }, 7, COL.bad, a);
+    }
+  }
+  for (const v of G.vertices) {
+    const p = P[v], lit = S.lit.includes(v), start = S.start && v === G.start;
+    const on = lit && blend < 1 && !PH.from.lit.includes(v) ? blend : Number(lit);
+    ctx.save(); ctx.globalAlpha *= opacity;
+    if (start) circle(p, R + 12, null, COL.green, 5);
+    if (S.vertexPulse === v && dt < 1.4) pulseRing(p, R, COL.orange, 0.3);
+    circle(p, R, mixHex(COL.card, '#C84905', on),
+      mixHex(S.dim ? '#ACA599' : '#333B4B', '#A73A08', on), 4);
+    drawParts(v, p.x, p.y + 1, 60, { color: on > 0.55 ? '#FFFFFF' : COL.ink, role: 'vname' });
+    ctx.restore();
+    if (start) drawParts('起点', p.x - 20, p.y + 128, 60, { color: COL.green, alpha: opacity, role: 'label' });
+  }
+}
+
+const TABLE = { x: 950, y: 388, label: 170, col: 150, header: 82, row: 105 };
+function drawTable(S, dt) {
+  const { x, y, label, col, header, row: h } = TABLE;
+  const width = label + col * TARGETS.length;
+  const height = header + h * S.rows.length;
+  const enterAlpha = PH.from && !PH.from.table ? prog(dt, 0.12, 0.65, easeOut) : 1;
+  ctx.save(); ctx.globalAlpha *= enterAlpha;
+  roundRect(x, y, width, height, 20); ctx.fillStyle = '#FFFDF8'; ctx.fill();
+  ctx.strokeStyle = '#D8CFC0'; ctx.lineWidth = 3; ctx.stroke();
+  for (let i = 0; i <= TARGETS.length; i++) {
+    const lx = x + label + i * col;
+    if (i < TARGETS.length) line({ x: lx, y }, { x: lx, y: y + height }, 2, COL.cardLine, 1);
+    if (i < TARGETS.length) drawParts(TARGETS[i], lx + col / 2, y + header / 2, 60, { role: 'tableLabel' });
+  }
+  S.rows.forEach((row, i) => {
+    const top = y + header + h * i, cy = top + h / 2;
+    line({ x, y: top }, { x: x + width, y: top }, 2, COL.cardLine, 1);
+    drawParts(`第${i + 1}轮`, x + label / 2, cy, 60, {
+      role: 'tableLabel', color: S.row === i ? '#BC4005' : COL.ink2,
+    });
+    row.forEach((cell, j) => {
+      if (cell.value === null) return;
+      const left = x + label + col * j, v = TARGETS[j], focused = S.cellPulse === v && cell.pick;
+      const previous = PH.from?.rows[i][j];
+      const appeared = PH.from && previous.value !== cell.value;
+      const pickNew = PH.from && cell.pick && !previous.pick;
+      const fade = appeared || pickNew ? prog(dt, 0.08, 0.59, easeOut) : 1;
+      const flash = S.flash ? Math.sin(Math.PI * prog(dt, 0.16, 1.12)) : 0;
+      ctx.save();
+      if (cell.pick || (S.row === i && cell.changed)) {
+        ctx.save(); ctx.globalAlpha *= fade;
+        roundRect(left + 4, top + 5, col - 8, h - 10, 12);
+        ctx.fillStyle = cell.pick ? mixHex('#FDE5D4', '#F9AC77', flash) : '#E2F0FC';
+        ctx.fill();
+        if (cell.pick) {
+          ctx.strokeStyle = focused ? '#B84308' : COL.orange;
+          ctx.lineWidth = focused ? 6 : 4; ctx.stroke();
+        }
+        ctx.restore();
+      }
+      drawParts(String(cell.value), left + (cell.pick ? 45 : col / 2), cy, 76,
+        { role: 'cell', color: cell.value === '∞' ? COL.ink3 : COL.ink, alpha: appeared ? fade : 1 });
+      if (cell.pick) {
+        const badge = { x: left + 108, y: cy };
+        const dark = S.viaFocus.includes(v);
+        ctx.save(); ctx.globalAlpha *= fade;
+        circle(badge, 30, dark ? '#B84308' : '#FFF8F2', '#BC4005', 2.5);
+        drawParts(cell.via, badge.x, cy + 5, 56, { role: 'via', color: dark ? '#FFFFFF' : '#9E3604' });
+        ctx.restore();
+      }
+      if (focused && dt < 1.4) {
+        const k = prog(dt, 0, 1.4);
+        roundRect(left + 3 - 9 * k, top + 3 - 9 * k, col - 6 + 18 * k, h - 6 + 18 * k, 13);
+        ctx.globalAlpha *= 0.62 * (1 - k);
+        ctx.strokeStyle = COL.orange; ctx.lineWidth = 5; ctx.stroke();
+      }
+      ctx.restore();
+    });
+  });
+  ctx.restore();
+}
+
+// 开场城市：世界坐标 x 向右，z 向下。正俯视时 1 单位对应 100px，与例图重合。
+const BY = 0.07;
+const WP = (v) => ({ x: POS[v].x / 100, z: POS[v].y / 100 });
+const BLD = [
+  { x: -0.20, z: -0.14, w: 0.26, d: 0.26, h: 0.95, c: '#F3EEE5' },
+  { x: 0.13, z: -0.22, w: 0.30, d: 0.28, h: 1.35, c: '#E4DACB' },
+  { x: 0.24, z: 0.12, w: 0.22, d: 0.24, h: 0.72, c: '#F3EEE5' },
+  { x: -0.12, z: 0.17, w: 0.30, d: 0.22, h: 0.55, c: '#D9CDB8' },
+];
+const BLD_H = [0.72, 0.60, 0.62, 0.66, 0.76, 0.62];
+const CITY_NAME = { a: [-0.79, 1.19], b: [-0.88, -0.36], c: [0, 0.99], d: [0.78, -0.54], e: [0, 0.99], f: [0.89, 0.15] };
+const CITY_Q = { b: [0, -1.44], c: [-1.15, -0.61], d: [0, -1.44], e: [1.28, -0.58], f: [0.14, -1.20] };
+const CITY_BOARD = { x0: 0.47, x1: 9.18, z0: 1.31, z1: 9.39 };
+
+function cityState(n, dt) {
+  const flat = n === 4;
+  const bld = Object.fromEntries(G.vertices.map((v, i) => [v,
+    n === 1 ? prog(dt, 0.18 + i * 0.23, 0.68, easeBack) : flat ? 1 - prog(dt, 0.05, 0.94, easeIO) : 1]));
+  const roads = Object.fromEntries(G.edges.map((e, i) => [e.id,
+    n === 1 ? 0 : n === 2 ? prog(dt, 0.2 + i * 0.12, 0.52, easeOut) : flat ? 1 - prog(dt, 0, 0.48) : 1]));
+  return {
+    bld, roads, flat,
+    labels: flat ? 1 - prog(dt, 0, 0.42) : 1,
+    questions: n === 3,
+    flatCam: flat ? prog(dt, 0.22, 1.50, easeIO) : 0,
+    over: flat ? prog(dt, 1.73, 0.55, easeOut) : 0,
+  };
+}
+function cityRoadEnds(e) {
+  const p = WP(e.a), q = WP(e.b), d = Math.hypot(q.x - p.x, q.z - p.z), r = 0.67;
+  const u = { x: (q.x - p.x) / d, z: (q.z - p.z) / d };
+  return {
+    A: { x: p.x + r * u.x, z: p.z + r * u.z },
+    B: { x: q.x - r * u.x, z: q.z - r * u.z },
+    u,
+  };
+}
+const proj2 = (x, y, z) => ({ x: x * 100, y: z * 100 });
+
+function drawCity2D(o, dt) {
+  const cs = cityState(o.n, dt);
+  if (cs.over < 1) {
+    const { x0, x1, z0, z1 } = CITY_BOARD;
+    ctx.save();
+    ctx.globalAlpha = 1 - cs.over;
+    roundRect(x0 * 100, z0 * 100, (x1 - x0) * 100, (z1 - z0) * 100, 44);
+    ctx.fillStyle = COL.slab; ctx.fill();
+    ctx.strokeStyle = '#DCD0BB'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+    for (const e of G.edges) {
+      const { A, B } = cityRoadEnds(e), a = proj2(A.x, 0, A.z), b = proj2(B.x, 0, B.z);
+      const alpha = cs.roads[e.id];
+      line(a, b, 24, COL.road, alpha);
+      arrow(a, b, 4, '#453E31', alpha);
+    }
+    for (const v of G.vertices) {
+      const k = cs.bld[v], a = cs.flat ? 1 - cs.over : clamp01(k * 2);
+      if (a <= 0) continue;
+      const p = POS[v];
+      ctx.save(); ctx.globalAlpha = a;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 64, 0, Math.PI * 2);
+      ctx.fillStyle = COL.pad; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#D3C8B4'; ctx.stroke();
+      for (const b of BLD) {
+        const w = b.w * 100 * k, d = b.d * 100 * k;
+        const x = p.x + 100 * b.x - w / 2, y = p.y + 100 * b.z - d / 2;
+        ctx.fillStyle = deep(b.c, 0.06); ctx.fillRect(x, y, w, d);
+        ctx.lineWidth = 2; ctx.strokeStyle = deep(b.c, 0.25); ctx.strokeRect(x, y, w, d);
+      }
+      ctx.restore();
+    }
+  }
+  cityHud(cs, proj2, o, dt);
+}
+function cityHud(cs, proj, o, dt) {
+  const spatial = proj === proj3;
+  if (cs.questions) {
+    const q = WP('a'), p = proj(q.x, BY, q.z);
+    pulseRing(p, spatial ? 63 : 65, COL.green, 0.9);
+  }
+  if (cs.labels > 0) {
+    for (const e of G.edges) {
+      const a = cs.roads[e.id];
+      if (a <= 0.001) continue;
+      const A = WP(e.a), B = WP(e.b);
+      const x = lerp(A.x, B.x, e.badge), z = lerp(A.z, B.z, e.badge);
+      const p = proj(x, BY + 0.02, z);
+      if (spatial) {
+        line({ x: p.x, y: p.y - 12 }, { x: p.x, y: p.y + 9 }, 6, '#786D5B', a);
+        p.y -= 29;
+      }
+      drawPill(p, e.w, 64, COL.ink, a, { ring: '#B9AF9E', fill: COL.bg });
+    }
+    for (const v of G.vertices) {
+      const q = WP(v), [dx, dz] = CITY_NAME[v], p = proj(q.x + dx, BY, q.z + dz);
+      drawParts(v, p.x, p.y, 60, { weight: 800, halo: 10, alpha: cs.labels * (cs.flat ? 1 : clamp01(cs.bld[v] * 2)), role: 'vname' });
+    }
+  }
+  if (cs.questions) {
+    for (const [i, v] of G.vertices.slice(1).entries()) {
+      const q = WP(v), [dx, dz] = CITY_Q[v], p = proj(q.x + dx, BY, q.z + dz);
+      const a = prog(dt, 0.22 + 0.12 * i, 0.56, easeOut);
+      drawParts([['?', COL.orange]], p.x, p.y + (1 - a) * 16, 60, { weight: 800, halo: 10, alpha: a, role: 'question' });
+    }
+  }
+  if (cs.over > 0) {
+    if (spatial) {
+      ctx.save(); ctx.globalAlpha = cs.over; ctx.drawImage(BGIMG, 0, 0); ctx.restore();
+    }
+    drawGraph(BASE_START, dt, cs.over);
+  }
+}
+
+// 3D 城市。WebGL 不可用、性能不足或上下文丢失时使用同一步的平面城市。
+const W3 = { ok: false, on: false, reason: '', fpsChecked: false, frames: [] };
+function init3D() {
+  if (QS.get('mode') === '2d') { W3.reason = '地址带 ?mode=2d，强制 2D'; return; }
+  if (typeof THREE === 'undefined') { W3.reason = '没有 three.js'; return; }
+  try {
+    const r = new THREE.WebGLRenderer({ canvas: glc, antialias: true, preserveDrawingBuffer: REC, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
+    r.setClearColor(COL.bg, 1);
+    W3.r = r; W3.scene = new THREE.Scene();
+    W3.cam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 200);
+    W3.scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cfbf, 2.3));
+    const sun = new THREE.DirectionalLight(0xfff6ea, 1.3);
+    sun.position.set(-4, 10, 7); W3.scene.add(sun);
+    buildCity();
+    W3.ok = true; W3.on = true;
+    glc.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      W3.ok = false; W3.on = false; W3.reason = 'WebGL 上下文丢失';
+      showToast('3D 出错，已换成 2D 画面');
+    });
+  } catch (e) {
+    W3.ok = false; W3.on = false; W3.reason = 'WebGL 不可用（' + e.message.slice(0, 60) + '）';
+  }
+}
+const cityBasic = (color, extra) => new THREE.MeshBasicMaterial({ color, ...extra });
+const cityLambert = (color) => new THREE.MeshLambertMaterial({ color });
+function roundedShape(x0, z0, x1, z1, r) {
+  const s = new THREE.Shape();
+  s.moveTo(x0 + r, z0); s.lineTo(x1 - r, z0); s.quadraticCurveTo(x1, z0, x1, z0 + r); s.lineTo(x1, z1 - r); s.quadraticCurveTo(x1, z1, x1 - r, z1);
+  s.lineTo(x0 + r, z1); s.quadraticCurveTo(x0, z1, x0, z1 - r); s.lineTo(x0, z0 + r); s.quadraticCurveTo(x0, z0, x0 + r, z0);
+  return s;
+}
+function placeCityRoad(mesh, A, B, y, w, h) {
+  mesh.position.set((A.x + B.x) / 2, y, (A.z + B.z) / 2);
+  mesh.scale.set(Math.hypot(B.x - A.x, B.z - A.z), h, w);
+  mesh.rotation.y = -Math.atan2(B.z - A.z, B.x - A.x);
+}
+function cityArrowMesh(B, u, material) {
+  const y = BY + 0.043, x = B.x - u.x * 0.07, z = B.z - u.z * 0.07;
+  const ex = x - u.x * 0.31, ez = z - u.z * 0.31, w = 0.14;
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.Float32BufferAttribute([
+    x, y, z, ex - w * u.z, y, ez + w * u.x, ex + w * u.z, y, ez - w * u.x,
+  ], 3));
+  return new THREE.Mesh(shape, material);
+}
+function buildCity() {
+  const g = new THREE.Group(); W3.scene.add(g);
+  const { x0, x1, z0, z1 } = CITY_BOARD;
+  const slab = new THREE.ExtrudeGeometry(roundedShape(x0, z0, x1, z1, 0.44), { depth: BY, bevelEnabled: false, curveSegments: 10 });
+  slab.rotateX(Math.PI / 2); slab.translate(0, BY, 0);
+  g.add(new THREE.Mesh(slab, cityLambert(COL.slab)));
+  const box = new THREE.BoxGeometry(1, 1, 1), bgeo = new THREE.BoxGeometry(1, 1, 1);
+  bgeo.translate(0, 0.5, 0);
+  const padG = new THREE.CylinderGeometry(0.64, 0.64, 0.06, 40);
+  padG.translate(0, 0.03, 0);
+  W3.blds = {}; W3.pads = {};
+  for (const [i, v] of G.vertices.entries()) {
+    const p = WP(v), cg = new THREE.Group();
+    cg.position.set(p.x, BY, p.z); g.add(cg);
+    const pad = new THREE.Mesh(padG, cityLambert(COL.pad));
+    cg.add(pad); W3.pads[v] = pad;
+    const bs = new THREE.Group(); cg.add(bs); W3.blds[v] = bs;
+    for (const [j, b] of BLD.entries()) {
+      const m = new THREE.Mesh(bgeo, cityLambert(b.c));
+      m.position.set(b.x, 0.06, b.z);
+      m.scale.set(b.w, b.h * BLD_H[i] * (j === 1 ? 1 : 0.9 + 0.1 * ((i + j) % 3)), b.d);
+      bs.add(m);
+      const roof = new THREE.Mesh(bgeo, cityLambert(deep(b.c, 0.18)));
+      roof.position.set(b.x, 0.06 + m.scale.y, b.z);
+      roof.scale.set(b.w * 1.04, 0.035, b.d * 1.04); bs.add(roof);
+    }
+  }
+  W3.roads = {};
+  for (const e of G.edges) {
+    const { A, B, u } = cityRoadEnds(e), road = new THREE.Group();
+    const surface = cityBasic(COL.road, { transparent: true });
+    const marking = cityBasic('#453E31', { transparent: true, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(box, surface);
+    placeCityRoad(mesh, A, B, BY + 0.018, 0.32, 0.03);
+    road.add(mesh, cityArrowMesh(B, u, marking));
+    g.add(road); W3.roads[e.id] = { road, surface, marking };
+  }
+}
+function updateCity3D(cs) {
+  for (const v of G.vertices) {
+    const k = cs.bld[v];
+    W3.pads[v].visible = cs.flat || k > 0.01;
+    W3.blds[v].scale.y = Math.max(0.001, k);
+    W3.blds[v].visible = k > 0.002;
+  }
+  for (const e of G.edges) {
+    const { road, surface, marking } = W3.roads[e.id], a = cs.roads[e.id];
+    road.visible = a > 0.001; surface.opacity = a; marking.opacity = a;
+  }
+}
+const TOP = { p: [9.6, 5.4 / Math.tan(20 * Math.PI / 180), 5.4], t: [9.6, 0, 5.4], up: [0, 0, -1], off: [0, 0] };
+function cityCamAt(dist, degrees, off) {
+  const angle = degrees * Math.PI / 180;
+  return { p: [4.82, dist * Math.sin(angle), 5.35 + dist * Math.cos(angle)], t: [4.82, 0, 5.35], up: [0, 1, 0], off };
+}
+const CITYCAM = cityCamAt(16.6, 63, [480, 0]);
+const CITYFAR = cityCamAt(18.2, 68, [480, 0]);
+function mixCityCam(A, B, k) {
+  const mix = (a, b) => a.map((x, i) => lerp(x, b[i], k));
+  return { p: mix(A.p, B.p), t: mix(A.t, B.t), up: mix(A.up, B.up), off: mix(A.off, B.off) };
+}
+function applyCityCam(pose) {
+  const c = W3.cam;
+  c.position.set(...pose.p); c.up.copy(new THREE.Vector3(...pose.up).normalize()); c.lookAt(...pose.t);
+  const [x, y] = pose.off;
+  if (x || y) c.setViewOffset(1920, 1080, x, y, 1920, 1080); else c.clearViewOffset();
+  c.updateMatrixWorld();
+}
+function proj3(x, y, z) {
+  const v = new THREE.Vector3(x, y, z).project(W3.cam);
+  return { x: (v.x + 1) * 960, y: (1 - v.y) * 540 };
+}
+const use3D = (o, dt = now() - PH.t0) => W3.on && !!o.city && (o.n !== 4 || dt < 2.28);
+function render3D(o, dt) {
+  const cs = cityState(o.n, dt);
+  const pose = o.n === 1 ? mixCityCam(CITYFAR, CITYCAM, prog(dt, 0, 1.9, easeIO))
+    : o.n === 4 ? mixCityCam(CITYCAM, TOP, cs.flatCam) : CITYCAM;
+  applyCityCam(pose);
+  updateCity3D(cs);
+  W3.r.render(W3.scene, W3.cam);
+  if (!REC) fpsWatch();
+  return cs;
+}
+function fpsWatch() {
+  if (W3.fpsChecked || document.visibilityState !== 'visible') return;
+  const t = performance.now();
+  if (W3.frames.length && t - W3.frames[W3.frames.length - 1] > 500) W3.frames = [];
+  W3.frames.push(t);
+  if (W3.frames.length >= 45) {
+    const d = [];
+    for (let i = 1; i < W3.frames.length; i++) d.push(W3.frames[i] - W3.frames[i - 1]);
+    d.sort((a, b) => a - b);
+    const med = d[d.length >> 1];
+    W3.fpsChecked = true;
+    if (med > 50) {
+      W3.on = false; W3.reason = `3D 太卡（约 ${Math.round(1000 / med)} 帧/秒）`;
+      showToast('画面有点卡，已换成 2D（按 D 可以切回 3D）');
+    }
+  }
+}
+
+
+function drawHead(o, dt) {
+  const cover = o.state.cover, flat = o.show === 'flatten';
+  o.text.forEach((s, i) => {
+    const when = flat ? 1.84 : i === 0 ? 0 : 0.16 + (i - 1) * 0.13;
+    const a = PH.priorText[i] === s ? 1 : prog(dt, when, 0.46, easeOut);
+    const y = cover ? [115, 237][i] : [103, 224, 316][i];
+    drawParts(s, cover ? 960 : 950, y + (1 - a) * 12, i === 0 ? (cover ? 132 : 100) : 76, {
+      align: cover ? 'center' : 'left', alpha: a,
+      color: i === 0 ? COL.ink : COL.ink2, role: i === 0 ? 'title' : 'desc',
+    });
+  });
+}
+function drawToast(t) {
+  if (!toast) return;
+  const a = 1 - prog(t, toast.t0 + 1.8, 0.4);
+  if (a <= 0) { toast = null; return; }
+  ctx.save(); ctx.globalAlpha *= a; ctx.font = fontOf(60, 700);
+  const w = ctx.measureText(toast.text).width + 80;
+  roundRect(960 - w / 2, 930, w, 100, 50); ctx.fillStyle = 'rgba(31,36,48,0.92)'; ctx.fill();
+  drawParts(toast.text, 960, 981, 60, { color: '#FFFFFF', weight: 700, role: 'toast' });
+  ctx.restore();
+}
+function render() {
+  const o = stepNow(), t = now(), dt = t - PH.t0, d3 = use3D(o, dt);
+  glc.style.visibility = d3 ? 'visible' : 'hidden';
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = COL.letterbox; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (d3) ctx.clearRect(Math.round(VIEW.ox * VIEW.dpr), Math.round(VIEW.oy * VIEW.dpr),
+    Math.round(1920 * VIEW.s * VIEW.dpr), Math.round(1080 * VIEW.s * VIEW.dpr));
+  ctx.setTransform(VIEW.dpr * VIEW.s, 0, 0, VIEW.dpr * VIEW.s, VIEW.dpr * VIEW.ox, VIEW.dpr * VIEW.oy);
+  if (!d3) ctx.drawImage(BGIMG, 0, 0);
+  if (d3) {
+    const cs = render3D(o, dt);
+    ctx.drawImage(BGIMG, 940, 0, 980, 1080, 940, 0, 980, 1080);
+    cityHud(cs, proj3, o, dt);
+  } else if (o.city && (o.show !== 'flatten' || dt < stepDur(o))) {
+    drawCity2D(o, dt);
+  } else {
+    drawGraph(o.state, dt);
+  }
+  if (o.state.table) drawTable(o.state, dt);
+  drawHead(o, dt); drawToast(t);
+  drawParts(`${o.sec} · ${o.n + 1}/${DATA.steps[o.sec - 1].length}`, 1900, 1062, 20, {
+    align: 'right', weight: 700, color: 'rgba(119,125,138,0.48)', role: 'progress',
+  });
+}
+function loop() {
+  if (!REC) render();
+  requestAnimationFrame(loop);
+}
+
+function toggle3D() {
+  if (!W3.ok) { showToast('当前使用 2D 画面'); return; }
+  W3.on = !W3.on; W3.fpsChecked = true;
+  showToast(W3.on ? '已切换为 3D 画面' : '已切换为 2D 画面');
+}
+window.addEventListener('keydown', (e) => {
+  const k = e.key;
+  if ([' ', 'ArrowRight', 'PageDown', 'ArrowDown'].includes(k)) { e.preventDefault(); next(); }
+  else if (['ArrowLeft', 'PageUp', 'ArrowUp'].includes(k)) { e.preventDefault(); prev(); }
+  else if (k === 'Enter') { e.preventDefault(); enter(); }
+  else if (k.toLowerCase() === 'r') restart();
+  else if (k.toLowerCase() === 'd') toggle3D();
+  else if (k.toLowerCase() === 'f') {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  }
+  else if (/^[1-6]$/.test(k)) jumpSec(Number(k));
+});
+cv.addEventListener('click', () => { cv.focus(); next(); });
+cv.addEventListener('contextmenu', (e) => { e.preventDefault(); prev(); });
+
+function fontDump() {
+  FLOG.list = []; FLOG.on = true;
+  try { render(); } finally { FLOG.on = false; }
+  return FLOG.list;
+}
+window.__demo = {
+  setTime(t) { manualT = t; render(); },
+  state() {
+    const o = stepNow();
+    return { idx: PH.i, total: STEPS.length, sec: o.sec, n: o.n, kind: o.kind,
+      dur: stepDur(o), mode: W3.on ? '3d' : '2d', reason: W3.reason, d3: use3D(o, now() - PH.t0) };
+  },
+  goStep(i) { goStep(i, true); },
+  finishAnim, fontDump,
+  stepDump() {
+    const o = stepNow();
+    const items = fontDump().filter((d) => d.role !== 'progress' && d.alpha > 0.05);
+    return { sec: o.sec, n: o.n, canvas3d: use3D(o, now() - PH.t0), state: o.state,
+      edges: o.sec >= 4 ? Object.fromEntries(G.edges.map(({ id }) => [id, edgeStyle(o.state, id)])) : null,
+      texts: items.filter((d) => d.role === 'title' || d.role === 'desc').map((d) => d.s),
+      labels: items.filter((d) => d.role !== 'title' && d.role !== 'desc').map((d) => [d.role, d.s]) };
+  },
+  exportCheck() {
+    return { edges: G.edges.map(({ a, b, w }) => [a, b, w]), order: RUN.order,
+      dist: RUN.dist, via: RUN.via, rounds: RUN.rounds.map((r) => ({
+        from: r.from, pick: r.pick, ties: r.ties, via: r.via, changes: r.changes,
+      })) };
+  },
+};
+
+init3D(); resize(); render();
+window.addEventListener('resize', resize);
+window.__demoReady = true;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
