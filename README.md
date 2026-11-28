@@ -65,6 +65,21 @@ pnpm render                             # → out/<Composition>.mp4
 & $PY ..\_tools\grab_frames.py 对称矩阵压缩存储.mp4 抽帧 名字=帧号 ...
 ```
 
+Mac 在 myenv 中从视频工程目录运行。使用与已安装依赖匹配的 pnpm（当前副本为 10.33.0），字体沿用工程的 `public/fonts/`。
+
+```sh
+export PYTHONIOENCODING=utf-8
+python ../_tools/tts.py --no-api
+python ../_tools/print_timeline.py
+pnpm dev
+pnpm exec tsc --noEmit
+pnpm render
+python ../_tools/finish.py out/SymStore.mp4 对称矩阵压缩存储.mp4
+python ../_tools/grab_frames.py 对称矩阵压缩存储.mp4 抽帧 名字=帧号
+```
+
+在二级工程里将 `../_tools/` 改为 `../../_tools/`。Mac 可用工程的 `./node_modules/.bin/remotion still src/index.ts Riemann /tmp/riemann.png --frame=15 --browser-executable="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"` 在黎曼工程渲染静帧。
+
 渲染需要 Chrome Headless Shell（`node_modules/.remotion/`，约 270 MB）：没有时第一次 render 会自动下载；也可以从已有工程复制过来。
 
 ## 配音（MiniMax）

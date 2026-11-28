@@ -60,7 +60,7 @@ from pathlib import Path
 
 from project import ProjectError, add_project_arg, find_slug, project_dir
 
-ENV_FILE = Path(r"D:\Release\WickMind\config\.env")   # 密钥文件：只读取，不复制、不打印
+ENV_FILE = Path(__file__).resolve().parents[2] / "WickMind/config/.env"   # 密钥文件：只读取，不复制、不打印
 
 API_URL = "https://api.minimaxi.com/v1/t2a_v2"
 DEFAULT_MODEL = "speech-2.8-hd"

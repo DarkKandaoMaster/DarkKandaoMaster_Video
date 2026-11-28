@@ -12,7 +12,9 @@ from pathlib import Path
 DEV = Path(__file__).resolve().parents[1]
 VIDEO = DEV.parents[2]                                    # d:\Release\DarkKandaoMaster_Video
 NM = VIDEO / "05-最短路径" / "3D小样-绳结" / "node_modules"
-ESBUILD = NM / ".pnpm" / "@esbuild+win32-x64@0.28.1" / "node_modules" / "@esbuild" / "win32-x64" / "esbuild.exe"
+esbuild_platform = "darwin-arm64" if sys.platform == "darwin" else "win32-x64"
+package = NM / ".pnpm" / f"@esbuild+{esbuild_platform}@0.28.1" / "node_modules" / "@esbuild" / esbuild_platform
+ESBUILD = package / ("bin/esbuild" if sys.platform == "darwin" else "esbuild.exe")
 THREE = NM / "three"
 VENDOR = DEV / "vendor"
 OUT = VENDOR / "three.iife.min.js"

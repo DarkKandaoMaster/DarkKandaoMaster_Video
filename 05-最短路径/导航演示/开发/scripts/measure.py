@@ -5,6 +5,7 @@
 # 用法：python -I measure.py
 import sys; sys.stdout.reconfigure(encoding="utf-8")
 import json, math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,10 @@ DEV = Path(__file__).resolve().parents[1]
 MAPS = DEV.parents[1] / "地图"
 OUT_DATA = DEV / "data"; OUT_DATA.mkdir(exist_ok=True)
 OUT_IMG = DEV / "核对图"; OUT_IMG.mkdir(exist_ok=True)
-FONT = r"C:\Windows\Fonts\msyh.ttc"
+font_dir = Path(os.environ["WINDIR"]) / "Fonts" if os.name == "nt" else Path.home() / "Library/Fonts"
+FONT = Path(os.environ.get("MSYH_FONT", font_dir / "msyh.ttc")).expanduser()
+if not FONT.is_file():
+    raise FileNotFoundError(f"需要微软雅黑原字体 msyh.ttc：{FONT}。可用 MSYH_FONT 指定原字体文件。")
 
 # ---------------------------------------------------------------------------
 # 1. 地标（体育场地分布图像素  ↔  总平面图像素  ↔  OSM 局部米坐标，可缺）

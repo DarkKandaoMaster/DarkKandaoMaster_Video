@@ -59,7 +59,8 @@ VERSIONS = {"a": "A 清亮", "b": "B 乐队推进", "c": "C 按段落"}
 # 只换吉他三轨（gtr 主吉他 / gtr2 第二把 / lead 小句），音符、和声、电平目标、其它声部都不变。
 GTR_TRACKS = ("gtr", "gtr2", "lead")
 SRC = ROOT / "docs" / "BGM音源"
-SFIZZ = SRC / "sfizz-1.2.3-win64" / "bin" / "Release" / "sfizz_render.exe"
+SFIZZ = (SRC / "sfizz-1.2.3-win64" / "bin" / "Release" / "sfizz_render.exe"
+         if sys.platform == "win32" else "sfizz_render")
 _FP = SRC / "freepats-fsbs-clean" / "EGuitarFSBS-clean SFZ+FLAC-20260807"
 _KB = SRC / "karoryfer-black-green" / "Programs"
 _FP_SFZ = _FP / "EGuitarFSBS-clean bridge 20260807.sfz"

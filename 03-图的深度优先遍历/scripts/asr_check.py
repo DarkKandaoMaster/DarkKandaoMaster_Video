@@ -10,10 +10,13 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL_PATH = r"C:\Users\Kandao\.cache\modelscope\models\openmoss--MOSS-Transcribe-Diarize\snapshots\master"
+MODEL_PATH = Path.home() / ".cache/modelscope/models/openmoss--MOSS-Transcribe-Diarize/snapshots/master"
+if not MODEL_PATH.is_dir():
+    raise FileNotFoundError(f"缺少本地 MOSS 模型目录：{MODEL_PATH}")
 HOT = "热词：V一、V二、V三、V四、V五、V六、V七、V八、visited、DFS、BFS、邻接表、邻接矩阵、递归栈、连通分量、O n平方、O n加e。"
 
 ap = argparse.ArgumentParser()
@@ -23,7 +26,8 @@ only = {x for x in a.only.split(",") if x}
 
 from funasr import AutoModel  # noqa: E402
 
-model = AutoModel(model="MOSS-Transcribe-Diarize", model_path=MODEL_PATH, device="cuda:0", dtype="bf16", disable_update=True)
+model = AutoModel(model="MOSS-Transcribe-Diarize", model_path=str(MODEL_PATH), device="mps" if sys.platform == "darwin" else "cuda:0",
+                  dtype="fp32" if sys.platform == "darwin" else "bf16", disable_update=True)
 nar = json.loads((ROOT / "src" / "dfs" / "narration.json").read_text(encoding="utf-8"))
 for c in nar:
     if only and c["id"] not in only:

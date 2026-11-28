@@ -38,7 +38,8 @@ HERE = Path(__file__).resolve().parent
 PROJ = HERE.parent                      # 05-最短路径\迪杰斯特拉-视频
 ROOT = PROJ.parents[1]                  # 仓库根
 DEPS = ROOT / "docs" / "BGM试做-20261109" / "bright-03" / "deps"
-FLUID = DEPS / "fluidsynth" / "fluidsynth-v2.6.2-win10-x64-cpp11" / "bin" / "fluidsynth.exe"
+FLUID = (DEPS / "fluidsynth" / "fluidsynth-v2.6.2-win10-x64-cpp11" / "bin" / "fluidsynth.exe"
+         if sys.platform == "win32" else "fluidsynth")
 SF2 = DEPS / "soundfont" / "GeneralUser-GS.sf2"
 BUILD = PROJ / "out" / "bgm-build"
 OUT_WAV = PROJ / "public" / "bgm" / "dijkstra-01.wav"
